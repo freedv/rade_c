@@ -4,7 +4,7 @@ on: [push]
 # radae commit used for the ctests and loss checks (its Python reference, models, scripts
 # and wav files). Bump it in a rade_c PR when a newer radae is needed.
 env:
-  RADAE_REF: a24b39e529e2e682628814d1222f0609aaddaf44
+  RADAE_REF: b007911b81ccc665b0550a52d09eaea4339172cc
 
 jobs:
   run_ctests:
