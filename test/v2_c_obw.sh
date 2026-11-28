@@ -17,4 +17,8 @@ ${RADE_C}/rade_tx_wav --v2 -v 0 wav/all.wav obw_c_tx.wav
 py=$(python3 obw.py obw_py_rx.f32 | awk '{print $2}')
 c=$(python3 obw.py obw_c_tx.wav | awk '{print $2}')
 echo "OBW Python: $py Hz C: $c Hz"
-python3 -c "py, c = '$py', '$c'; print('PASS' if py and c and abs(float(c) - float(py)) < 5.0 else 'FAIL')"
+if python3 -c "import sys; sys.exit(0 if abs(float('$c') - float('$py')) < 5.0 else 1)"; then
+  echo PASS
+else
+  echo FAIL
+fi
