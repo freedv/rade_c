@@ -648,3 +648,7 @@ add_test(NAME rade_c_v2_wav_real
              --compare --delta 0.005 --clip_start 100 --clip_end 300")
          set_tests_properties(rade_c_v2_wav_real PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
 
+# V2 C transmitter 99% power occupied bandwidth matches the Python reference (radae obw.py).
+add_test(NAME rade_c_v2_tx_obw
+         COMMAND sh -c "cd ${RADAE_DIR}; ${CMAKE_SOURCE_DIR}/test/v2_c_obw.sh ${CMAKE_BINARY_DIR}/src")
+         set_tests_properties(rade_c_v2_tx_obw PROPERTIES PASS_REGULAR_EXPRESSION "PASS" FAIL_REGULAR_EXPRESSION "FAIL")
