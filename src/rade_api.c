@@ -41,9 +41,7 @@
 #include <string.h>
 #include <stdio.h>
 
-#include "rade_api.h"
-#include "rade_tx_v2.h"
-#include "rade_rx_v2.h"
+#include "rade_internal.h"
 
 /*---------------------------------------------------------------------------*\
                         INITIALIZATION

@@ -63,11 +63,6 @@ typedef struct {
 } RADE_COMP;
 #endif
 
-#include "rade_tx.h"
-#include "rade_rx.h"
-#include "rade_tx_v2.h"
-#include "rade_rx_v2.h"
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -111,19 +106,10 @@ RADE_EXPORT void rade_initialize(void);
 // Should be called when done with RADE.
 RADE_EXPORT void rade_finalize(void);
 
-struct rade {
-    int flags;
-    int auxdata;
-    int bottleneck;
-
-    /* V1 state */
-    rade_tx_state    tx;
-    rade_rx_state    rx;
-
-    /* V2 state */
-    rade_tx_v2_state tx_v2;
-    rade_rx_v2_state rx_v2;
-};
+// The context is opaque: its layout (the transmitter and receiver state)
+// belongs to the library and changes between releases, and isn't part of
+// the API or ABI. Only use it through a pointer from rade_open().
+struct rade;
 
 // note single context only in this version, one context has one Tx, and one Rx
 RADE_EXPORT struct rade *rade_open(char model_file[], int flags);

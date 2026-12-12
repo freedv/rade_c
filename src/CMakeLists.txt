@@ -41,6 +41,9 @@ set(RADE_V2_DSP_SOURCES
     rade_rx_v2.c
 )
 
+# Installed for callers; everything else in src/ is private to the library.
+set(RADE_PUBLIC_HEADERS rade_api.h rade_speech.h)
+
 # RADE library
 add_library(rade SHARED
     rade_api.c
@@ -68,7 +71,34 @@ target_compile_definitions(rade PRIVATE -DIS_BUILDING_RADE_API=1)
 set_target_properties(rade PROPERTIES
     VERSION 0.1
     SOVERSION 0.1
-    PUBLIC_HEADER "rade_api.h;rade_speech.h"
+    PUBLIC_HEADER "${RADE_PUBLIC_HEADERS}"
+)
+
+# Callers get only the public headers, so each must compile with nothing else
+# on the include path: no Opus, and none of rade's internal headers. Build a
+# few files against a copy of just those headers to keep it that way.
+set(RADE_PUBLIC_HEADERS_CHECK_DIR ${CMAKE_CURRENT_BINARY_DIR}/public_headers_check/include)
+foreach(header ${RADE_PUBLIC_HEADERS})
+    configure_file(${header} ${RADE_PUBLIC_HEADERS_CHECK_DIR}/${header} COPYONLY)
+endforeach()
+set(RADE_PUBLIC_HEADERS_CHECK_SOURCES
+    public_headers_check/rade_api_only.c
+    public_headers_check/rade_speech_only.c
+)
+include(CheckLanguage)
+check_language(CXX)
+if(CMAKE_CXX_COMPILER)
+    enable_language(CXX)
+    list(APPEND RADE_PUBLIC_HEADERS_CHECK_SOURCES public_headers_check/both.cpp)
+endif()
+add_library(rade_public_headers_check OBJECT ${RADE_PUBLIC_HEADERS_CHECK_SOURCES})
+# Replaces the include directories this directory would otherwise pass down.
+set_target_properties(rade_public_headers_check PROPERTIES
+    INCLUDE_DIRECTORIES "${RADE_PUBLIC_HEADERS_CHECK_DIR}"
+    C_STANDARD 99
+    C_EXTENSIONS OFF
+    CXX_STANDARD 11
+    CXX_EXTENSIONS OFF
 )
 
 # The vocoder wrappers (and their test, which calls Opus directly to compare)

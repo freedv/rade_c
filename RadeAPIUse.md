@@ -121,20 +121,10 @@ Returns the minor API version — incremented on non-breaking additions.
 
 ### The `struct rade` context
 
-```c
-struct rade {
-    int flags;
-    int auxdata;
-    int bottleneck;
-
-    rade_tx_state    tx;     /* V1 transmitter state */
-    rade_rx_state    rx;     /* V1 receiver state    */
-    rade_tx_v2_state tx_v2;  /* V2 transmitter state */
-    rade_rx_v2_state rx_v2;  /* V2 receiver state    */
-};
-```
-
-Treat this as an opaque handle through the API functions.
+`rade_api.h` only declares `struct rade`; its layout belongs to the library,
+changes between releases, and isn't part of the API or ABI. Use it only
+through the pointer `rade_open()` returns. Neither public header (`rade_api.h`,
+`rade_speech.h`) needs Opus or any of rade's internal headers.
 
 ---
 
