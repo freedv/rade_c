@@ -70,7 +70,7 @@ Then build as above (`cmake .. && make -j$(sysctl -n hw.logicalcpu)`).
 cc app.c $(pkg-config --cflags --libs rade)
 ```
 ```cmake
-find_package(rade 2.4 REQUIRED)
+find_package(rade 2.5 REQUIRED)
 target_link_libraries(app rade::rade)
 ```
 

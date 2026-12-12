@@ -85,9 +85,12 @@ elseif(NOT WIN32)
     set_target_properties(rade PROPERTIES LINK_DEPENDS ${RADE_VERSION_SCRIPT})
 endif()
 
+# The library's version is the API version (VERSION/VERSION_MINOR in
+# rade_api.c), and its soname changes with the major version, which is
+# bumped on breaking changes: librade.so.2 -> librade.so.2.5.
 set_target_properties(rade PROPERTIES
-    VERSION 0.1
-    SOVERSION 0.1
+    VERSION ${RADE_VERSION}
+    SOVERSION ${RADE_VERSION_MAJOR}
     PUBLIC_HEADER "${RADE_PUBLIC_HEADERS}"
 )
 target_include_directories(rade INTERFACE

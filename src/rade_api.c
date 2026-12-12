@@ -34,7 +34,7 @@
 */
 
 #define VERSION       2  /* Bump on breaking API changes */
-#define VERSION_MINOR 4  /* Bump on non-breaking additions (e.g. new flags, new functions) */
+#define VERSION_MINOR 5  /* Bump on non-breaking additions (e.g. new flags, new functions) */
 
 #include <assert.h>
 #include <stdlib.h>

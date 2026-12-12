@@ -11,6 +11,8 @@
 
   This header doesn't need rade_api.h, or any Opus header.
 
+  Added in API minor version 5 (rade_version() == 2, rade_version_minor() >= 5).
+
 \*---------------------------------------------------------------------------*/
 
 /*
