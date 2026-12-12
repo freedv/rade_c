@@ -212,7 +212,8 @@ endif(NOT WIN32)
 # ---- Installation ----
 #
 # librade and its two public headers, which need nothing else (no Opus), plus
-# a pkg-config file and a CMake package so callers can find them:
+# a pkg-config file and a CMake package so callers can find them, and the
+# licences for rade and the Opus inside librade (in <docdir>):
 #
 #   pkg-config --cflags --libs rade
 #   find_package(rade) ... target_link_libraries(app rade::rade)
@@ -231,6 +232,14 @@ install(TARGETS rade
 configure_file(rade.pc.in ${CMAKE_CURRENT_BINARY_DIR}/rade.pc @ONLY)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/rade.pc
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+
+# librade contains Opus, so a copy of it has to come with Opus's licence as
+# well as rade's (see "Licence" in README.md).
+install(FILES ${PROJECT_SOURCE_DIR}/LICENSE
+    DESTINATION ${CMAKE_INSTALL_DOCDIR})
+install(FILES ${RADE_OPUS_SOURCE_DIR}/COPYING
+    DESTINATION ${CMAKE_INSTALL_DOCDIR}
+    RENAME COPYING.opus)
 
 include(CMakePackageConfigHelpers)
 set(RADE_CMAKE_DIR ${CMAKE_INSTALL_LIBDIR}/cmake/rade)

@@ -30,6 +30,73 @@ if (DEFINED OPUS_URL_HASH)
 set(OPUS_URL_HASH_ARGS URL_HASH ${OPUS_URL_HASH})
 endif ()
 
+# Download a remote OPUS_URL now, while configuring, rather than during the
+# build: a build without network access (or a bad download) then stops here
+# with instructions, instead of partway through the build with a bare
+# download error. A copy that's already been downloaded (and checks out) is
+# reused.
+set(OPUS_SOURCE ${OPUS_URL})
+if (OPUS_URL MATCHES "^[A-Za-z][A-Za-z0-9+.-]*://")
+    get_filename_component(OPUS_DOWNLOAD_NAME "${OPUS_URL}" NAME)
+    set(OPUS_DOWNLOAD_FILE ${CMAKE_BINARY_DIR}/opus-download/${OPUS_DOWNLOAD_NAME})
+    set(OPUS_OFFLINE_HELP
+        "To build without downloading it, get ${OPUS_URL} "
+        "some other way and point OPUS_URL at it, or at the directory it's "
+        "been unpacked into, e.g.\n"
+        "  cmake -DOPUS_URL=/path/to/opus-${RADE_OPUS_VERSION}.tar.gz "
+        "-DOPUS_URL_HASH=SHA256=${RADE_OPUS_SHA256} ...\n"
+        "  cmake -DOPUS_URL=/path/to/opus-${RADE_OPUS_VERSION} ...\n"
+        "librade is built with Opus ${RADE_OPUS_VERSION}. See \"Opus\" in "
+        "README.md.")
+
+    if (DEFINED OPUS_URL_HASH)
+        string(REGEX MATCH "^([A-Za-z0-9_]+)=([0-9A-Fa-f]+)$" OPUS_HASH_OK "${OPUS_URL_HASH}")
+        if (NOT OPUS_HASH_OK)
+            message(FATAL_ERROR "OPUS_URL_HASH must look like SHA256=<hex>, not \"${OPUS_URL_HASH}\".")
+        endif ()
+        set(OPUS_HASH_ALGO ${CMAKE_MATCH_1})
+        string(TOLOWER "${CMAKE_MATCH_2}" OPUS_HASH_EXPECTED)
+    endif ()
+
+    # An earlier download is reused only when there's a hash to check it by.
+    set(OPUS_HAVE_DOWNLOAD FALSE)
+    if (EXISTS ${OPUS_DOWNLOAD_FILE} AND DEFINED OPUS_HASH_EXPECTED)
+        file(${OPUS_HASH_ALGO} ${OPUS_DOWNLOAD_FILE} OPUS_HASH_ACTUAL)
+        if (OPUS_HASH_ACTUAL STREQUAL OPUS_HASH_EXPECTED)
+            set(OPUS_HAVE_DOWNLOAD TRUE)
+        endif ()
+    endif ()
+
+    if (NOT OPUS_HAVE_DOWNLOAD)
+        message(STATUS "Downloading ${OPUS_URL}")
+        file(DOWNLOAD ${OPUS_URL} ${OPUS_DOWNLOAD_FILE}.part
+            STATUS OPUS_DOWNLOAD_STATUS TLS_VERIFY ON)
+        list(GET OPUS_DOWNLOAD_STATUS 0 OPUS_DOWNLOAD_CODE)
+        list(GET OPUS_DOWNLOAD_STATUS 1 OPUS_DOWNLOAD_ERROR)
+        if (NOT OPUS_DOWNLOAD_CODE EQUAL 0)
+            file(REMOVE ${OPUS_DOWNLOAD_FILE}.part)
+            string(JOIN "" OPUS_OFFLINE_HELP ${OPUS_OFFLINE_HELP})
+            message(FATAL_ERROR
+                "Couldn't download Opus, which librade is built with: "
+                "${OPUS_DOWNLOAD_ERROR}.\n${OPUS_OFFLINE_HELP}")
+        endif ()
+        if (DEFINED OPUS_HASH_EXPECTED)
+            file(${OPUS_HASH_ALGO} ${OPUS_DOWNLOAD_FILE}.part OPUS_HASH_ACTUAL)
+            if (NOT OPUS_HASH_ACTUAL STREQUAL OPUS_HASH_EXPECTED)
+                file(REMOVE ${OPUS_DOWNLOAD_FILE}.part)
+                string(JOIN "" OPUS_OFFLINE_HELP ${OPUS_OFFLINE_HELP})
+                message(FATAL_ERROR
+                    "The Opus download from ${OPUS_URL} has ${OPUS_HASH_ALGO} "
+                    "${OPUS_HASH_ACTUAL}, not ${OPUS_HASH_EXPECTED}; it may be "
+                    "corrupt or incomplete. Configure again to retry.\n"
+                    "${OPUS_OFFLINE_HELP}")
+            endif ()
+        endif ()
+        file(RENAME ${OPUS_DOWNLOAD_FILE}.part ${OPUS_DOWNLOAD_FILE})
+    endif ()
+    set(OPUS_SOURCE ${OPUS_DOWNLOAD_FILE})
+endif ()
+
 # Raises MAX_CONV_INPUTS_ALL in dnn/nnet.c for the RADE V2 decoder.
 set(OPUS_PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_LIST_DIR}/PatchOpus.cmake)
 
@@ -44,7 +111,7 @@ ExternalProject_Add(build_opus_x86
     CONFIGURE_COMMAND ${CONFIGURE_COMMAND} --host=x86_64-apple-darwin --target=x86_64-apple-darwin CFLAGS=-arch\ x86_64\ -O2\ -mmacosx-version-min=10.11
     BUILD_COMMAND $(MAKE)
     INSTALL_COMMAND ""
-    URL ${OPUS_URL}
+    URL ${OPUS_SOURCE}
     ${OPUS_URL_HASH_ARGS}
 )
 ExternalProject_Add(build_opus_arm
@@ -54,7 +121,7 @@ ExternalProject_Add(build_opus_arm
     CONFIGURE_COMMAND ${CONFIGURE_COMMAND} --host=aarch64-apple-darwin --target=aarch64-apple-darwin CFLAGS=-arch\ arm64\ -O2\ -mmacosx-version-min=10.11
     BUILD_COMMAND $(MAKE)
     INSTALL_COMMAND ""
-    URL ${OPUS_URL}
+    URL ${OPUS_SOURCE}
     ${OPUS_URL_HASH_ARGS}
 )
 
@@ -96,7 +163,7 @@ ExternalProject_Add(build_opus
     CONFIGURE_COMMAND ${CONFIGURE_COMMAND}
     BUILD_COMMAND $(MAKE)
     INSTALL_COMMAND ""
-    URL ${OPUS_URL}
+    URL ${OPUS_SOURCE}
     ${OPUS_URL_HASH_ARGS}
 )
 
@@ -112,3 +179,6 @@ set_target_properties(opus PROPERTIES
 
 include_directories(${SOURCE_DIR}/dnn ${SOURCE_DIR}/celt ${SOURCE_DIR}/include ${SOURCE_DIR})
 endif(APPLE AND BUILD_OSX_UNIVERSAL)
+
+# Where Opus's sources (and its licence, COPYING) end up, for install rules.
+set(RADE_OPUS_SOURCE_DIR ${SOURCE_DIR})

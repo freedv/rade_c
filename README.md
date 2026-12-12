@@ -59,6 +59,8 @@ cmake -DOPUS_URL=/path/to/opus-1.6.1.tar.gz \
 cmake -DOPUS_URL=/path/to/opus-1.6.1 ..
 ```
 
+The tarball is downloaded when CMake configures, so without network access
+(and without `OPUS_URL` set) configuring stops with these instructions.
 `OPUS_URL` may also be a git snapshot of Opus (e.g. a GitHub archive). That
 needs autoconf, automake and libtool, and Opus's `autogen.sh` downloads the
 model data from media.xiph.org.
@@ -85,6 +87,7 @@ Then build as above (`cmake .. && make -j$(sysctl -n hw.logicalcpu)`).
 - `rade_api.h` (the modem) and `rade_speech.h` (speech to features and back,
   and 16 → 48 kHz bandwidth expansion) in `<includedir>/rade`. Neither needs
   Opus or any other header.
+- `LICENSE` and `COPYING.opus` in `<docdir>` (see [Licence](#licence)).
 - `rade.pc` for pkg-config, and a CMake package providing `rade::rade`:
 
 ```
@@ -381,3 +384,26 @@ rade_c/
     ├── rade_dec_v2_data.c     # V2 decoder weights
     └── rade_sync_data.c       # V2 sync weights
 ```
+
+## Licence
+
+rade_c is under the BSD 2-Clause licence ([LICENSE](LICENSE)).
+
+librade also contains Opus (currently 1.6.1, built from Xiph.Org's release
+tarball with one change, `cmake/PatchOpus.cmake`), which provides the
+vocoders behind `rade_speech.h` and the neural network layers rade's models
+run on. Opus is under the BSD 3-Clause licence, in `COPYING` in its source
+(and in Opus's release tarball). Anything distributing librade, or a program
+linked with it, in binary form must therefore reproduce both notices: rade's
+`LICENSE` and Opus's `COPYING`. `make install` puts both in `<docdir>` (e.g.
+`/usr/share/doc/rade_c/`), Opus's as `COPYING.opus`.
+
+Opus's `COPYING` also notes that Opus is subject to royalty-free patent
+licences, listed there.
+
+For packagers: Opus is linked into librade privately (none of it is
+exported), so it doesn't conflict with a system `libopus`. It's bundled
+rather than taken from the system because rade needs parts of Opus that
+system builds don't provide: the LPCNet, FARGAN and OSCE functions (hidden
+in a shared `libopus`) and Opus's internal headers (not installed), as well
+as the buffer size change above.
