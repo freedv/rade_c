@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Mooneer Salem
+   SPDX-License-Identifier: BSD-2-Clause -- see LICENSE */
+
 /* Compiled with only the installed headers on the include path: rade_api.h
    must stand on its own, without Opus or rade's internal headers. */
 #include <rade_api.h>

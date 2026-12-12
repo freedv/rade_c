@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Mooneer Salem
+// SPDX-License-Identifier: BSD-2-Clause -- see LICENSE
+
 // Both public headers from C++, in the other order from rade_api.h first:
 // either order must work, with only the installed headers on the include path.
 #include <rade_speech.h>

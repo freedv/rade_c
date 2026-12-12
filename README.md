@@ -390,9 +390,62 @@ rade_c/
     └── rade_sync_data.c       # V2 sync weights
 ```
 
+## Model weights
+
+rade's neural networks run on weights generated from trained PyTorch models
+("checkpoints") kept in the [radae](https://github.com/drowe67/radae)
+repository, by export scripts there. These files are generated, and aren't
+meant to be edited, except as noted:
+
+| Files in `src/` | radae checkpoint | radae export script |
+| --- | --- | --- |
+| `rade_enc_data.{c,h}`, `rade_dec_data.{c,h}`, `rade_constants.h` (V1) | `model19_check3/checkpoints/checkpoint_epoch_100.pth` | `export_rade_weights.py` |
+| `rade_enc_v2_data.{c,h}`, `rade_dec_v2_data.{c,h}`, `rade_sync_data.{c,h}`, `rade_v2_constants.h` (V2) | `250725/checkpoints/checkpoint_epoch_200.pth` (encoder and decoder), `250725a_ml_sync` (frame sync) | `export_rade_v2_weights.py` |
+
+To regenerate them, from a radae checkout:
+
+```
+python3 export_rade_weights.py model19_check3/checkpoints/checkpoint_epoch_100.pth out_v1
+python3 export_rade_v2_weights.py 250725/checkpoints/checkpoint_epoch_200.pth 250725a_ml_sync out_v2
+```
+
+Regenerating them at radae commit `b007911` (the one CI tests against) with
+PyTorch 2.8 gives the files here, with two differences:
+
+- The V1 files have one edit: `init_radeenc()` and `init_radedec()` take an
+  `input_dim`/`output_dim` argument where the generated code has the
+  dimension written in. Re-apply it after regenerating.
+- In both decoders, the float weights, `subias` and `scale` of the five GLU
+  layers differ in the last bit or so (at most 1.4e-6). Those layers'
+  weight normalisation is folded in when exporting, and that rounds
+  differently between PyTorch versions. The int8 weights rade computes with
+  are the same.
+
+(At that commit, `export_rade_weights.py` passes `weights_only=True` to
+`load_state_dict()`, which current PyTorch rejects; dropping that argument
+is all it needs.)
+
+The checkpoints were trained by David Rowe with radae's `train.py`, on what
+radae's README describes as about 200 hours of speech from open source
+databases; the training settings for the V2 model are in radae's README.
+radae is under the BSD 2-Clause licence.
+
 ## Licence
 
 rade_c is under the BSD 2-Clause licence ([LICENSE](LICENSE)).
+
+Copyright holders, as given in the source files' headers (where a file has
+none, it's under rade_c's licence, as its `SPDX-License-Identifier` line
+says):
+
+| Who | What |
+| --- | --- |
+| Peter B Marks | rade_c ([LICENSE](LICENSE)) |
+| David Rowe | most of `src/`: the modem, the V1 and V2 transmitters and receivers, the V2 networks, and tools (2024-2026); the trained models the weight files come from (see [Model weights](#model-weights)) |
+| Amazon (Jan Buethe) | `rade_core.h`, `rade_enc.{c,h}`, `rade_dec.{c,h}`: the V1 encoder and decoder, derived from Opus's neural network code (BSD) |
+| Mozilla | `lpcnet_demo.c` (from LPCNet, BSD) |
+| Mooneer Salem | `rade_speech.{c,h}`, `rade_speech_test.c` and the build's header and export checks (2026) |
+| Mark Borgerding | KISS FFT (`kiss_fft*`, `_kiss_fft_guts.h`), under the BSD 3-Clause licence in `kiss_fft.c`; used only by the `rade_bpf_test` tool, not by librade |
 
 librade also contains Opus (currently 1.6.1, built from Xiph.Org's release
 tarball with one change, `cmake/PatchOpus.cmake`), which provides the
