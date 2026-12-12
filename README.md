@@ -41,15 +41,36 @@ cmake -DCMAKE_BUILD_TYPE=Release ..
 make -j$(nproc) # or -j$(sysctl -n hw.logicalcpu) on macOS
 ```
 
+### Opus
+
+librade links in its own copy of Opus (1.6.1), which provides the vocoders
+(LPCNet analysis, FARGAN synthesis, bandwidth expansion), with one change to
+a buffer size for the RADE V2 decoder (`cmake/PatchOpus.cmake`). By default
+the build downloads Opus's release tarball and checks it against the
+release's SHA-256. That's the only download, and the tarball already
+contains the model data, so nothing else is fetched.
+
+To build without network access (e.g. for a distribution package), give it a
+local copy of the tarball, or a directory the tarball's been unpacked into:
+
+```
+cmake -DOPUS_URL=/path/to/opus-1.6.1.tar.gz \
+      -DOPUS_URL_HASH=SHA256=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1 ..
+cmake -DOPUS_URL=/path/to/opus-1.6.1 ..
+```
+
+`OPUS_URL` may also be a git snapshot of Opus (e.g. a GitHub archive). That
+needs autoconf, automake and libtool, and Opus's `autogen.sh` downloads the
+model data from media.xiph.org.
+
 ### Building on macOS
 
 Native build using the system Clang/Xcode toolchain -- no cross-compilation
-needed. Requires CMake and the autotools Opus's own build uses
-(`autogen.sh`/`configure`), which aren't part of the Xcode Command Line
-Tools by default:
+needed. Requires CMake (and sox for the tests); autoconf, automake and
+libtool are needed only to build from a git snapshot of Opus (see above):
 
 ```
-brew install cmake autoconf automake libtool sox
+brew install cmake sox
 ```
 
 Then build as above (`cmake .. && make -j$(sysctl -n hw.logicalcpu)`).
