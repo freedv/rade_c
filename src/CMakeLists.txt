@@ -44,8 +44,9 @@ set(RADE_V2_DSP_SOURCES
 # Installed for callers; everything else in src/ is private to the library.
 set(RADE_PUBLIC_HEADERS rade_api.h rade_speech.h)
 
-# RADE library
-add_library(rade SHARED
+# RADE library. The objects are built once, for librade and for the static
+# copy below that the in-tree tools reaching into rade's internals link.
+add_library(rade_objects OBJECT
     rade_api.c
     rade_speech.c
     rade_enc.c
@@ -56,23 +57,59 @@ add_library(rade SHARED
     ${RADE_V2_ML_SOURCES}
     ${RADE_V2_DSP_SOURCES}
 )
-# --whole-archive is GNU ld syntax, unsupported by Apple's ld64 (rade_c#24).
-# Plain linking works fine on macOS -- confirmed by CI.
-if(APPLE)
-    target_link_libraries(rade PRIVATE opus m)
-else()
-    target_link_libraries(rade PRIVATE -Wl,--whole-archive opus -Wl,--no-whole-archive m)
-endif()
+target_compile_definitions(rade_objects PRIVATE -DIS_BUILDING_RADE_API=1)
+# Only what's marked RADE_EXPORT (the public headers) is visible outside
+# librade, as on Windows, where only dllexport'd functions leave the DLL.
+set_target_properties(rade_objects PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    C_VISIBILITY_PRESET hidden
+)
+add_dependencies(rade_objects opus)
+
+add_library(rade SHARED $<TARGET_OBJECTS:rade_objects>)
+target_link_libraries(rade PRIVATE opus m)
 if(WIN32)
     target_link_libraries(rade PRIVATE ssp)
 endif(WIN32)
-target_compile_definitions(rade PRIVATE -DIS_BUILDING_RADE_API=1)
+
+# librade's private copy of Opus mustn't be visible to callers either, or
+# it would stand in for (or be replaced by) a system libopus loaded into the
+# same process, e.g. by libsndfile. Opus marks its own API for export, so
+# limit what librade exports to rade's functions. Windows needs nothing
+# here: Opus is built without DLL_EXPORT, so it marks nothing for export.
+if(APPLE)
+    target_link_options(rade PRIVATE "LINKER:-exported_symbol,_rade_*")
+elseif(NOT WIN32)
+    set(RADE_VERSION_SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/rade.map)
+    target_link_options(rade PRIVATE "LINKER:--version-script=${RADE_VERSION_SCRIPT}")
+    set_target_properties(rade PROPERTIES LINK_DEPENDS ${RADE_VERSION_SCRIPT})
+endif()
 
 set_target_properties(rade PROPERTIES
     VERSION 0.1
     SOVERSION 0.1
     PUBLIC_HEADER "${RADE_PUBLIC_HEADERS}"
 )
+target_include_directories(rade INTERFACE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/rade>
+)
+
+# For in-tree tools and tests that use rade's internal functions, which
+# librade doesn't export. Not installed.
+add_library(rade_internal STATIC $<TARGET_OBJECTS:rade_objects>)
+target_link_libraries(rade_internal PUBLIC opus m)
+
+# Fails if librade exports anything its public headers don't declare.
+if(NOT WIN32)
+    add_test(NAME rade_exports
+        COMMAND ${CMAKE_COMMAND}
+            -DLIBRARY=$<TARGET_FILE:rade>
+            -DNM=${CMAKE_NM}
+            -DAPPLE=${APPLE}
+            "-DHEADERS=${CMAKE_CURRENT_SOURCE_DIR}/rade_api.h;${CMAKE_CURRENT_SOURCE_DIR}/rade_speech.h"
+            -P ${PROJECT_SOURCE_DIR}/cmake/CheckExports.cmake)
+endif()
 
 # Callers get only the public headers, so each must compile with nothing else
 # on the include path: no Opus, and none of rade's internal headers. Build a
@@ -143,28 +180,68 @@ target_link_libraries(rade_tx_wav rade ${RADE_EXE_OPUS_LIBS})
 add_executable(rade_v2_text_test rade_v2_text_test.c)
 target_link_libraries(rade_v2_text_test rade ${RADE_EXE_OPUS_LIBS})
 
-# The tools below reference internal (non rade_api.h) rade functions directly
-# and don't currently link on Windows -- see WINDOWS_BUILD_TODO.md.
+# The tools below use rade's internal functions, so they link the static
+# copy of rade rather than librade. They don't currently link on Windows.
 if(NOT WIN32)
 
 # BPF test tool
 add_executable(rade_bpf_test rade_bpf_test.c kiss_fft.c kiss_fftr.c)
-target_link_libraries(rade_bpf_test rade opus m)
+target_link_libraries(rade_bpf_test rade_internal)
 
 # BER test tool: QPSK symbol BER test for modem equalisation code
 add_executable(rade_ber_test rade_ber_test.c)
-target_link_libraries(rade_ber_test rade m)
+target_link_libraries(rade_ber_test rade_internal)
 
 # V1 text round-trip test: set callsign → EOO TX → OFDM demod → decode
 add_executable(rade_v1_text_test rade_v1_text_test.c)
-target_link_libraries(rade_v1_text_test rade m)
+target_link_libraries(rade_v1_text_test rade_internal)
 
 # V2 decoder test: reads latents from stdin, writes features to stdout
 add_executable(rade_dec_v2_test rade_dec_v2_test.c)
-target_link_libraries(rade_dec_v2_test rade opus m)
+target_link_libraries(rade_dec_v2_test rade_internal)
 
 # V2 encoder test: reads features from stdin, writes latents to stdout
 add_executable(rade_enc_v2_test rade_enc_v2_test.c)
-target_link_libraries(rade_enc_v2_test rade opus m)
+target_link_libraries(rade_enc_v2_test rade_internal)
 
 endif(NOT WIN32)
+
+# ---- Installation ----
+#
+# librade and its two public headers, which need nothing else (no Opus), plus
+# a pkg-config file and a CMake package so callers can find them:
+#
+#   pkg-config --cflags --libs rade
+#   find_package(rade) ... target_link_libraries(app rade::rade)
+#
+# The headers go in <includedir>/rade; callers #include "rade_api.h" and
+# "rade_speech.h" as before. The tools above aren't installed.
+
+install(TARGETS rade
+    EXPORT radeTargets
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/rade
+)
+
+configure_file(rade.pc.in ${CMAKE_CURRENT_BINARY_DIR}/rade.pc @ONLY)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/rade.pc
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+
+include(CMakePackageConfigHelpers)
+set(RADE_CMAKE_DIR ${CMAKE_INSTALL_LIBDIR}/cmake/rade)
+install(EXPORT radeTargets
+    NAMESPACE rade::
+    DESTINATION ${RADE_CMAKE_DIR})
+configure_package_config_file(radeConfig.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/radeConfig.cmake
+    INSTALL_DESTINATION ${RADE_CMAKE_DIR})
+# A new major version is an API break (see rade_version()).
+write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/radeConfigVersion.cmake
+    VERSION ${RADE_VERSION}
+    COMPATIBILITY SameMajorVersion)
+install(FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/radeConfig.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/radeConfigVersion.cmake
+    DESTINATION ${RADE_CMAKE_DIR})

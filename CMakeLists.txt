@@ -1,6 +1,16 @@
 cmake_minimum_required(VERSION 3.16)
 project(rade_c C)
 
+# The API version rade_version()/rade_version_minor() report, which installed
+# packages (pkg-config, CMake) carry too.
+file(STRINGS src/rade_api.c RADE_VERSION_LINES REGEX "^#define VERSION(_MINOR)? ")
+string(REGEX REPLACE ".*#define VERSION +([0-9]+).*" "\\1" RADE_VERSION_MAJOR "${RADE_VERSION_LINES}")
+string(REGEX REPLACE ".*#define VERSION_MINOR +([0-9]+).*" "\\1" RADE_VERSION_MINOR "${RADE_VERSION_LINES}")
+set(RADE_VERSION "${RADE_VERSION_MAJOR}.${RADE_VERSION_MINOR}")
+message(STATUS "RADE API version ${RADE_VERSION}")
+
+include(GNUInstallDirs)
+
 set(CMAKE_C_STANDARD 11)
 
 # Build opus with FARGAN/LPCNet support

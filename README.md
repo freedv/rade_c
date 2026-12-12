@@ -54,6 +54,29 @@ brew install cmake autoconf automake libtool sox
 
 Then build as above (`cmake .. && make -j$(sysctl -n hw.logicalcpu)`).
 
+### Installing
+
+`make install` (or `cmake --install .`) installs only what callers need:
+
+- `librade`, which exports just the `rade_*` functions declared in the public
+  headers. Its copy of Opus is linked in privately, so it doesn't clash with a
+  system `libopus` in the same process.
+- `rade_api.h` (the modem) and `rade_speech.h` (speech to features and back,
+  and 16 → 48 kHz bandwidth expansion) in `<includedir>/rade`. Neither needs
+  Opus or any other header.
+- `rade.pc` for pkg-config, and a CMake package providing `rade::rade`:
+
+```
+cc app.c $(pkg-config --cflags --libs rade)
+```
+```cmake
+find_package(rade 2.4 REQUIRED)
+target_link_libraries(app rade::rade)
+```
+
+Set the prefix when configuring (`-DCMAKE_INSTALL_PREFIX=/usr`), as it's
+recorded in `rade.pc`. The command line tools aren't installed.
+
 ### Cross-compiling for Windows
 
 The `rade` library and its WAV convenience tools (`rade_tx_wav`/`rade_rx_wav`) can be
