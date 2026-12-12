@@ -10,6 +10,62 @@ if (CMAKE_CROSSCOMPILING)
 set(CONFIGURE_COMMAND ${CONFIGURE_COMMAND} --host=${CMAKE_C_COMPILER_TARGET} --target=${CMAKE_C_COMPILER_TARGET})
 endif (CMAKE_CROSSCOMPILING)
 
+# Build Opus with the compiler, flags and target CMake was given, as rade's
+# own sources are: otherwise configure picks its own compiler and flags
+# (e.g. cc, -g -O2, the build machine's macOS version), and packagers'
+# settings (hardening flags, a chosen compiler, an older minimum macOS)
+# would reach rade but not the Opus linked into it.
+set(OPUS_CC "${CMAKE_C_COMPILER}")
+if (CMAKE_C_COMPILER_LAUNCHER)
+    list(JOIN CMAKE_C_COMPILER_LAUNCHER " " OPUS_CC_LAUNCHER)
+    set(OPUS_CC "${OPUS_CC_LAUNCHER} ${CMAKE_C_COMPILER}")
+endif ()
+
+set(OPUS_CFLAGS "${CMAKE_C_FLAGS}")
+if (CMAKE_BUILD_TYPE)
+    string(TOUPPER "${CMAKE_BUILD_TYPE}" OPUS_BUILD_TYPE)
+    string(APPEND OPUS_CFLAGS " ${CMAKE_C_FLAGS_${OPUS_BUILD_TYPE}}")
+else ()
+    # No build type means CMake adds no optimisation; Opus runs in real time,
+    # so give it what its configure would have.
+    string(APPEND OPUS_CFLAGS " -g -O2")
+endif ()
+# What CMake adds itself rather than through CMAKE_C_FLAGS.
+if (CMAKE_C_COMPILER_TARGET AND CMAKE_C_COMPILE_OPTIONS_TARGET)
+    string(APPEND OPUS_CFLAGS " ${CMAKE_C_COMPILE_OPTIONS_TARGET}${CMAKE_C_COMPILER_TARGET}")
+endif ()
+if (CMAKE_SYSROOT AND CMAKE_C_COMPILE_OPTIONS_SYSROOT)
+    string(APPEND OPUS_CFLAGS " ${CMAKE_C_COMPILE_OPTIONS_SYSROOT}${CMAKE_SYSROOT}")
+endif ()
+if (APPLE)
+    if (CMAKE_OSX_SYSROOT AND IS_ABSOLUTE "${CMAKE_OSX_SYSROOT}")
+        string(APPEND OPUS_CFLAGS " -isysroot ${CMAKE_OSX_SYSROOT}")
+    endif ()
+    if (CMAKE_OSX_DEPLOYMENT_TARGET)
+        string(APPEND OPUS_CFLAGS " -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    endif ()
+endif ()
+string(REGEX REPLACE " +" " " OPUS_CFLAGS "${OPUS_CFLAGS}")
+string(STRIP "${OPUS_CFLAGS}" OPUS_CFLAGS)
+string(STRIP "${CMAKE_EXE_LINKER_FLAGS}" OPUS_LDFLAGS)
+
+# A universal build runs configure once per architecture (below); otherwise
+# it's run once, for the one architecture CMake is building.
+list(LENGTH CMAKE_OSX_ARCHITECTURES OPUS_OSX_ARCH_COUNT)
+if (APPLE AND OPUS_OSX_ARCH_COUNT GREATER 1 AND NOT BUILD_OSX_UNIVERSAL)
+    message(FATAL_ERROR
+        "Opus's configure can't build for several architectures at once "
+        "(CMAKE_OSX_ARCHITECTURES is \"${CMAKE_OSX_ARCHITECTURES}\"): set "
+        "BUILD_OSX_UNIVERSAL=1 to build arm64 and x86_64 separately and "
+        "combine them.")
+endif ()
+set(OPUS_CFLAGS_THIS_ARCH "${OPUS_CFLAGS}")
+if (APPLE AND OPUS_OSX_ARCH_COUNT EQUAL 1)
+    string(PREPEND OPUS_CFLAGS_THIS_ARCH "-arch ${CMAKE_OSX_ARCHITECTURES} ")
+endif ()
+message(STATUS "Opus: CC=${OPUS_CC}")
+message(STATUS "Opus: CFLAGS=${OPUS_CFLAGS}")
+
 # Opus is built from its release tarball, which has everything the build
 # needs, so building rade needs no network once the tarball's here. To build
 # offline (e.g. for a distribution package), point OPUS_URL at a local copy
@@ -108,7 +164,7 @@ ExternalProject_Add(build_opus_x86
     DOWNLOAD_EXTRACT_TIMESTAMP YES
     BUILD_IN_SOURCE 1
     PATCH_COMMAND ${OPUS_PATCH_COMMAND}
-    CONFIGURE_COMMAND ${CONFIGURE_COMMAND} --host=x86_64-apple-darwin --target=x86_64-apple-darwin CFLAGS=-arch\ x86_64\ -O2\ -mmacosx-version-min=10.11
+    CONFIGURE_COMMAND ${CONFIGURE_COMMAND} --host=x86_64-apple-darwin --target=x86_64-apple-darwin "CC=${OPUS_CC}" "CFLAGS=-arch x86_64 ${OPUS_CFLAGS}" "LDFLAGS=-arch x86_64 ${OPUS_LDFLAGS}"
     BUILD_COMMAND $(MAKE)
     INSTALL_COMMAND ""
     URL ${OPUS_SOURCE}
@@ -118,7 +174,7 @@ ExternalProject_Add(build_opus_arm
     DOWNLOAD_EXTRACT_TIMESTAMP YES
     BUILD_IN_SOURCE 1
     PATCH_COMMAND ${OPUS_PATCH_COMMAND}
-    CONFIGURE_COMMAND ${CONFIGURE_COMMAND} --host=aarch64-apple-darwin --target=aarch64-apple-darwin CFLAGS=-arch\ arm64\ -O2\ -mmacosx-version-min=10.11
+    CONFIGURE_COMMAND ${CONFIGURE_COMMAND} --host=aarch64-apple-darwin --target=aarch64-apple-darwin "CC=${OPUS_CC}" "CFLAGS=-arch arm64 ${OPUS_CFLAGS}" "LDFLAGS=-arch arm64 ${OPUS_LDFLAGS}"
     BUILD_COMMAND $(MAKE)
     INSTALL_COMMAND ""
     URL ${OPUS_SOURCE}
@@ -178,7 +234,7 @@ ExternalProject_Add(build_opus
     DOWNLOAD_EXTRACT_TIMESTAMP YES
     BUILD_IN_SOURCE 1
     PATCH_COMMAND ${OPUS_PATCH_COMMAND}
-    CONFIGURE_COMMAND ${CONFIGURE_COMMAND}
+    CONFIGURE_COMMAND ${CONFIGURE_COMMAND} "CC=${OPUS_CC}" "CFLAGS=${OPUS_CFLAGS_THIS_ARCH}" "LDFLAGS=${OPUS_LDFLAGS}"
     BUILD_COMMAND $(MAKE)
     INSTALL_COMMAND ""
     URL ${OPUS_SOURCE}

@@ -61,6 +61,11 @@ cmake -DOPUS_URL=/path/to/opus-1.6.1 ..
 
 The tarball is downloaded when CMake configures, so without network access
 (and without `OPUS_URL` set) configuring stops with these instructions.
+Opus is built with the compiler, flags and target CMake is given
+(`CMAKE_C_COMPILER`, `CMAKE_C_FLAGS` and the build type's flags, the
+compiler launcher, `CMAKE_OSX_DEPLOYMENT_TARGET` and so on), the same as
+rade's own sources, so a package build's flags apply to all of librade.
+
 `OPUS_URL` may also be a git snapshot of Opus (e.g. a GitHub archive). That
 needs autoconf, automake and libtool, and Opus's `autogen.sh` downloads the
 model data from media.xiph.org.
