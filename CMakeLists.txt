@@ -6,6 +6,10 @@ set(CMAKE_C_STANDARD 11)
 # Build opus with FARGAN/LPCNet support
 include(cmake/BuildOpus.cmake)
 
+# Tests that need nothing outside this repository (see src/CMakeLists.txt);
+# the radae-based ctests below are added only when RADAE_DIR is set.
+enable_testing()
+
 add_subdirectory(src)
 
 # Optional ctests, they need a radae checkout and build (see test/ctests.cmake)

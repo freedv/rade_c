@@ -44,6 +44,7 @@ set(RADE_V2_DSP_SOURCES
 # RADE library
 add_library(rade SHARED
     rade_api.c
+    rade_speech.c
     rade_enc.c
     rade_dec.c
     rade_enc_data.c
@@ -67,8 +68,18 @@ target_compile_definitions(rade PRIVATE -DIS_BUILDING_RADE_API=1)
 set_target_properties(rade PROPERTIES
     VERSION 0.1
     SOVERSION 0.1
-    PUBLIC_HEADER "rade_api.h"
+    PUBLIC_HEADER "rade_api.h;rade_speech.h"
 )
+
+# The vocoder wrappers (and their test, which calls Opus directly to compare)
+# need Opus's SILK headers for OSCE; nothing else in rade does.
+set_source_files_properties(rade_speech.c rade_speech_test.c PROPERTIES
+    INCLUDE_DIRECTORIES "${SOURCE_DIR}/silk")
+
+# Checks rade_speech.h against calling the vocoders in Opus directly.
+add_executable(rade_speech_test rade_speech_test.c)
+target_link_libraries(rade_speech_test rade ${RADE_EXE_OPUS_LIBS})
+add_test(NAME rade_speech_test COMMAND rade_speech_test)
 
 # Standalone transmitter
 add_executable(rade_tx_iq rade_tx_iq.c)
