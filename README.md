@@ -173,6 +173,10 @@ The primary interface is a streaming IQ pipeline using `rade_tx_iq` and `rade_rx
 The radio interface — IQ samples produced by `rade_tx_iq` and consumed by `rade_rx_iq` — is
 complex float32 (interleaved I,Q) at 8000 Hz. Speech I/O runs at 16000 Hz.
 
+The examples in this README use the sample recordings in this repository (`input_sample.wav` and
+`wav/`). They are left out of source tarballs, so run the examples from a git clone, or use your own
+speech WAV in their place.
+
 The old names `radae_tx` and `radae_rx` are still built for now but are deprecated, and will be removed
 in a future release.
 
