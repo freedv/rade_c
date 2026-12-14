@@ -104,7 +104,13 @@ target_link_libraries(app rade::rade)
 ```
 
 Set the prefix when configuring (`-DCMAKE_INSTALL_PREFIX=/usr`), as it's
-recorded in `rade.pc`. The command line tools aren't installed.
+recorded in `rade.pc`.
+
+The command line tools are installed too with `-DRADE_INSTALL_TOOLS=ON`:
+`rade_tx_wav` and `rade_rx_wav`, and the [IQ pipeline](#iq-pipeline)'s
+`rade_tx_iq`, `rade_rx_iq` and `lpcnet_demo`, which is installed as
+`rade_lpcnet_demo` so as not to clash with LPCNet's program of that name.
+The test tools aren't installed.
 
 ### Cross-compiling for Windows
 
@@ -128,6 +134,10 @@ cd build-win
 cmake -DCMAKE_TOOLCHAIN_FILE=../cmake/toolchain-mingw64.cmake -DCMAKE_BUILD_TYPE=Release ..
 make -j$(nproc)
 ```
+
+Other cross builds work the same way. Opus's `configure` is told the target's GNU triplet
+from `CMAKE_C_COMPILER_TARGET` if it's set, or else from the cross compiler itself
+(`aarch64-linux-gnu-gcc -dumpmachine`, say), so naming the compiler is enough.
 
 This produces `librade.dll`/`librade.dll.a` (the shared library and its import library) plus
 `rade_tx_wav.exe`/`rade_rx_wav.exe`, `rade_tx_iq.exe`/`rade_rx_iq.exe`, `real2iq.exe`,

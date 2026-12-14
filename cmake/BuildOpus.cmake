@@ -7,7 +7,30 @@ message(STATUS "Will build opus with FARGAN")
 set(CONFIGURE_COMMAND sh -c "test -f configure || ./autogen.sh" && ./configure --disable-maintainer-mode --with-pic --enable-osce --enable-dred --disable-shared --disable-doc --disable-extra-programs)
 
 if (CMAKE_CROSSCOMPILING)
-set(CONFIGURE_COMMAND ${CONFIGURE_COMMAND} --host=${CMAKE_C_COMPILER_TARGET} --target=${CMAKE_C_COMPILER_TARGET})
+# Opus's configure needs to be told what it's building for, as a GNU triplet
+# (--host), or it tries to run what it compiles and stops. A toolchain file
+# may give one as CMAKE_C_COMPILER_TARGET (cmake/toolchain-mingw64.cmake
+# does), but most cross builds (Debian's and Yocto's, for instance) only name
+# a cross compiler such as aarch64-linux-gnu-gcc: ask that compiler, with the
+# flags it was given (clang's --target=, say).
+set(OPUS_HOST "${CMAKE_C_COMPILER_TARGET}")
+if (NOT OPUS_HOST)
+    separate_arguments(OPUS_DUMPMACHINE_FLAGS UNIX_COMMAND "${CMAKE_C_FLAGS}")
+    execute_process(
+        COMMAND ${CMAKE_C_COMPILER} ${OPUS_DUMPMACHINE_FLAGS} -dumpmachine
+        OUTPUT_VARIABLE OPUS_HOST
+        RESULT_VARIABLE OPUS_DUMPMACHINE_RESULT
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET)
+    if (NOT OPUS_DUMPMACHINE_RESULT EQUAL 0 OR NOT OPUS_HOST)
+        message(FATAL_ERROR
+            "Cross-compiling, but ${CMAKE_C_COMPILER} -dumpmachine didn't say "
+            "what for. Set CMAKE_C_COMPILER_TARGET to the target's GNU "
+            "triplet (e.g. -DCMAKE_C_COMPILER_TARGET=aarch64-linux-gnu).")
+    endif ()
+endif ()
+message(STATUS "Opus: --host=${OPUS_HOST}")
+set(CONFIGURE_COMMAND ${CONFIGURE_COMMAND} --host=${OPUS_HOST} --target=${OPUS_HOST})
 endif (CMAKE_CROSSCOMPILING)
 
 # Build Opus with the compiler, flags and target CMake was given, as rade's

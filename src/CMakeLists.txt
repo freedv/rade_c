@@ -219,7 +219,8 @@ endif(NOT WIN32)
 #   find_package(rade) ... target_link_libraries(app rade::rade)
 #
 # The headers go in <includedir>/rade; callers #include "rade_api.h" and
-# "rade_speech.h" as before. The tools above aren't installed.
+# "rade_speech.h" as before. With RADE_INSTALL_TOOLS, the command line tools
+# the README's examples use are installed too (see below).
 
 install(TARGETS rade
     EXPORT radeTargets
@@ -228,6 +229,26 @@ install(TARGETS rade
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/rade
 )
+
+# The command line tools, for a package that ships them: the WAV tools, and
+# the IQ pipeline's (rade_tx_iq and rade_rx_iq, which carry vocoder features
+# that lpcnet_demo makes from speech and turns back into it). lpcnet_demo is
+# installed as rade_lpcnet_demo, as LPCNet installs a program of that name.
+# The deprecated radae_tx/radae_rx names, real2iq and the test tools aren't.
+option(RADE_INSTALL_TOOLS "Install the command line tools too" OFF)
+if(RADE_INSTALL_TOOLS)
+    add_executable(rade_lpcnet_demo lpcnet_demo.c)
+    target_link_libraries(rade_lpcnet_demo ${RADE_EXE_OPUS_LIBS})
+
+    set(RADE_INSTALLED_TOOLS rade_tx_wav rade_rx_wav rade_tx_iq rade_rx_iq)
+    if(APPLE)
+        # librade's install name is @rpath/librade.<major>.dylib.
+        set_target_properties(${RADE_INSTALLED_TOOLS} PROPERTIES
+            INSTALL_RPATH "@loader_path/../${CMAKE_INSTALL_LIBDIR}")
+    endif()
+    install(TARGETS ${RADE_INSTALLED_TOOLS} rade_lpcnet_demo
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
 
 configure_file(rade.pc.in ${CMAKE_CURRENT_BINARY_DIR}/rade.pc @ONLY)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/rade.pc
