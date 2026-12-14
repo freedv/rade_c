@@ -1,0 +1,5 @@
+# Leave the sample and reference recordings out of source archives (git
+# archive, and so GitHub's release tarballs). Nothing is built or installed
+# from them; the ctests read radae's copies, not these.
+*.wav export-ignore
+/wav export-ignore
