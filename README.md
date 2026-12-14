@@ -41,18 +41,76 @@ cmake -DCMAKE_BUILD_TYPE=Release ..
 make -j$(nproc) # or -j$(sysctl -n hw.logicalcpu) on macOS
 ```
 
+### Opus
+
+librade links in its own copy of Opus (1.6.1), which provides the vocoders
+(LPCNet analysis, FARGAN synthesis, bandwidth expansion), with one change to
+a buffer size for the RADE V2 decoder (`cmake/PatchOpus.cmake`). By default
+the build downloads Opus's release tarball and checks it against the
+release's SHA-256. That's the only download, and the tarball already
+contains the model data, so nothing else is fetched.
+
+To build without network access (e.g. for a distribution package), give it a
+local copy of the tarball, or a directory the tarball's been unpacked into:
+
+```
+cmake -DOPUS_URL=/path/to/opus-1.6.1.tar.gz \
+      -DOPUS_URL_HASH=SHA256=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1 ..
+cmake -DOPUS_URL=/path/to/opus-1.6.1 ..
+```
+
+The tarball is downloaded when CMake configures, so without network access
+(and without `OPUS_URL` set) configuring stops with these instructions.
+Opus is built with the compiler, flags and target CMake is given
+(`CMAKE_C_COMPILER`, `CMAKE_C_FLAGS` and the build type's flags, the
+compiler launcher, `CMAKE_OSX_DEPLOYMENT_TARGET` and so on), the same as
+rade's own sources, so a package build's flags apply to all of librade.
+
+`OPUS_URL` may also be a git snapshot of Opus (e.g. a GitHub archive). That
+needs autoconf, automake and libtool, and Opus's `autogen.sh` downloads the
+model data from media.xiph.org.
+
 ### Building on macOS
 
 Native build using the system Clang/Xcode toolchain -- no cross-compilation
-needed. Requires CMake and the autotools Opus's own build uses
-(`autogen.sh`/`configure`), which aren't part of the Xcode Command Line
-Tools by default:
+needed. Requires CMake (and sox for the tests); autoconf, automake and
+libtool are needed only to build from a git snapshot of Opus (see above):
 
 ```
-brew install cmake autoconf automake libtool sox
+brew install cmake sox
 ```
 
 Then build as above (`cmake .. && make -j$(sysctl -n hw.logicalcpu)`).
+
+### Installing
+
+`make install` (or `cmake --install .`) installs only what callers need:
+
+- `librade`, which exports just the `rade_*` functions declared in the public
+  headers. Its copy of Opus is linked in privately, so it doesn't clash with a
+  system `libopus` in the same process.
+- `rade_api.h` (the modem) and `rade_speech.h` (speech to features and back,
+  and 16 → 48 kHz bandwidth expansion) in `<includedir>/rade`. Neither needs
+  Opus or any other header.
+- `LICENSE` and `COPYING.opus` in `<docdir>` (see [Licence](#licence)).
+- `rade.pc` for pkg-config, and a CMake package providing `rade::rade`:
+
+```
+cc app.c $(pkg-config --cflags --libs rade)
+```
+```cmake
+find_package(rade 2.5 REQUIRED)
+target_link_libraries(app rade::rade)
+```
+
+Set the prefix when configuring (`-DCMAKE_INSTALL_PREFIX=/usr`), as it's
+recorded in `rade.pc`.
+
+The command line tools are installed too with `-DRADE_INSTALL_TOOLS=ON`:
+`rade_tx_wav` and `rade_rx_wav`, and the [IQ pipeline](#iq-pipeline)'s
+`rade_tx_iq`, `rade_rx_iq` and `lpcnet_demo`, which is installed as
+`rade_lpcnet_demo` so as not to clash with LPCNet's program of that name.
+The test tools aren't installed.
 
 ### Cross-compiling for Windows
 
@@ -76,6 +134,10 @@ cd build-win
 cmake -DCMAKE_TOOLCHAIN_FILE=../cmake/toolchain-mingw64.cmake -DCMAKE_BUILD_TYPE=Release ..
 make -j$(nproc)
 ```
+
+Other cross builds work the same way. Opus's `configure` is told the target's GNU triplet
+from `CMAKE_C_COMPILER_TARGET` if it's set, or else from the cross compiler itself
+(`aarch64-linux-gnu-gcc -dumpmachine`, say), so naming the compiler is enough.
 
 This produces `librade.dll`/`librade.dll.a` (the shared library and its import library) plus
 `rade_tx_wav.exe`/`rade_rx_wav.exe`, `rade_tx_iq.exe`/`rade_rx_iq.exe`, `real2iq.exe`,
@@ -120,6 +182,10 @@ cd ~/rade_c
 The primary interface is a streaming IQ pipeline using `rade_tx_iq` and `rade_rx_iq`.
 The radio interface — IQ samples produced by `rade_tx_iq` and consumed by `rade_rx_iq` — is
 complex float32 (interleaved I,Q) at 8000 Hz. Speech I/O runs at 16000 Hz.
+
+The examples in this README use the sample recordings in this repository (`input_sample.wav` and
+`wav/`). They are left out of source tarballs, so run the examples from a git clone, or use your own
+speech WAV in their place.
 
 The old names `radae_tx` and `radae_rx` are still built for now but are deprecated, and will be removed
 in a future release.
@@ -337,3 +403,79 @@ rade_c/
     ├── rade_dec_v2_data.c     # V2 decoder weights
     └── rade_sync_data.c       # V2 sync weights
 ```
+
+## Model weights
+
+rade's neural networks run on weights generated from trained PyTorch models
+("checkpoints") kept in the [radae](https://github.com/drowe67/radae)
+repository, by export scripts there. These files are generated, and aren't
+meant to be edited, except as noted:
+
+| Files in `src/` | radae checkpoint | radae export script |
+| --- | --- | --- |
+| `rade_enc_data.{c,h}`, `rade_dec_data.{c,h}`, `rade_constants.h` (V1) | `model19_check3/checkpoints/checkpoint_epoch_100.pth` | `export_rade_weights.py` |
+| `rade_enc_v2_data.{c,h}`, `rade_dec_v2_data.{c,h}`, `rade_sync_data.{c,h}`, `rade_v2_constants.h` (V2) | `250725/checkpoints/checkpoint_epoch_200.pth` (encoder and decoder), `250725a_ml_sync` (frame sync) | `export_rade_v2_weights.py` |
+
+To regenerate them, from a radae checkout:
+
+```
+python3 export_rade_weights.py model19_check3/checkpoints/checkpoint_epoch_100.pth out_v1
+python3 export_rade_v2_weights.py 250725/checkpoints/checkpoint_epoch_200.pth 250725a_ml_sync out_v2
+```
+
+Regenerating them at radae commit `b007911` (the one CI tests against) with
+PyTorch 2.8 gives the files here, with two differences:
+
+- The V1 files have one edit: `init_radeenc()` and `init_radedec()` take an
+  `input_dim`/`output_dim` argument where the generated code has the
+  dimension written in. Re-apply it after regenerating.
+- In both decoders, the float weights, `subias` and `scale` of the five GLU
+  layers differ in the last bit or so (at most 1.4e-6). Those layers'
+  weight normalisation is folded in when exporting, and that rounds
+  differently between PyTorch versions. The int8 weights rade computes with
+  are the same.
+
+(At that commit, `export_rade_weights.py` passes `weights_only=True` to
+`load_state_dict()`, which current PyTorch rejects; dropping that argument
+is all it needs.)
+
+The checkpoints were trained by David Rowe with radae's `train.py`, on what
+radae's README describes as about 200 hours of speech from open source
+databases; the training settings for the V2 model are in radae's README.
+radae is under the BSD 2-Clause licence.
+
+## Licence
+
+rade_c is under the BSD 2-Clause licence ([LICENSE](LICENSE)).
+
+Copyright holders, as given in the source files' headers (where a file has
+none, it's under rade_c's licence, as its `SPDX-License-Identifier` line
+says):
+
+| Who | What |
+| --- | --- |
+| Peter B Marks | rade_c ([LICENSE](LICENSE)) |
+| David Rowe | most of `src/`: the modem, the V1 and V2 transmitters and receivers, the V2 networks, and tools (2024-2026); the trained models the weight files come from (see [Model weights](#model-weights)) |
+| Amazon (Jan Buethe) | `rade_core.h`, `rade_enc.{c,h}`, `rade_dec.{c,h}`: the V1 encoder and decoder, derived from Opus's neural network code (BSD) |
+| Mozilla | `lpcnet_demo.c` (from LPCNet, BSD) |
+| Mooneer Salem | `rade_speech.{c,h}`, `rade_speech_test.c` and the build's header and export checks (2026) |
+| Mark Borgerding | KISS FFT (`kiss_fft*`, `_kiss_fft_guts.h`), under the BSD 3-Clause licence in `kiss_fft.c`; used only by the `rade_bpf_test` tool, not by librade |
+
+librade also contains Opus (currently 1.6.1, built from Xiph.Org's release
+tarball with one change, `cmake/PatchOpus.cmake`), which provides the
+vocoders behind `rade_speech.h` and the neural network layers rade's models
+run on. Opus is under the BSD 3-Clause licence, in `COPYING` in its source
+(and in Opus's release tarball). Anything distributing librade, or a program
+linked with it, in binary form must therefore reproduce both notices: rade's
+`LICENSE` and Opus's `COPYING`. `make install` puts both in `<docdir>` (e.g.
+`/usr/share/doc/rade_c/`), Opus's as `COPYING.opus`.
+
+Opus's `COPYING` also notes that Opus is subject to royalty-free patent
+licences, listed there.
+
+For packagers: Opus is linked into librade privately (none of it is
+exported), so it doesn't conflict with a system `libopus`. It's bundled
+rather than taken from the system because rade needs parts of Opus that
+system builds don't provide: the LPCNet, FARGAN and OSCE functions (hidden
+in a shared `libopus`) and Opus's internal headers (not installed), as well
+as the buffer size change above.
