@@ -36,6 +36,8 @@
 #define VERSION       2  /* Bump on breaking API changes */
 #define VERSION_MINOR 5  /* Bump on non-breaking additions (e.g. new flags, new functions) */
 
+#include "config.h"
+
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>

@@ -8,6 +8,8 @@
   Output: float32, LATENT_DIM (56) per frame
 */
 
+#include "config.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 
