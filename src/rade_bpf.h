@@ -51,7 +51,10 @@ typedef struct {
     int ntap;                               /* Number of filter taps */
     float alpha;                            /* 2*pi*centre_freq/Fs (rad/sample) */
     float h[RADE_BPF_NTAP];                /* Filter coefficients (real, symmetric) */
-    RADE_COMP mem[RADE_BPF_NTAP];          /* Filter memory/state */
+    /* Baseband memory: the ntap-1 most recent samples, oldest first, split into
+       real and imaginary parts so the filter's inner loop is contiguous. */
+    float mem_re[RADE_BPF_NTAP - 1];
+    float mem_im[RADE_BPF_NTAP - 1];
     RADE_COMP phase;                        /* Mixer phase state */
     RADE_COMP phase_inc;                    /* Phase increment per sample */
     int max_len;                            /* Maximum input length */
