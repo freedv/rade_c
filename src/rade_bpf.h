@@ -47,14 +47,31 @@ extern "C" {
                               BPF STATE
 \*---------------------------------------------------------------------------*/
 
+/* Input is filtered in blocks this large, so the delay line can be handled as
+   one contiguous window instead of being shifted one sample at a time. */
+#define RADE_BPF_CHUNK 128
+
 typedef struct {
     int ntap;                               /* Number of filter taps */
     float alpha;                            /* 2*pi*centre_freq/Fs (rad/sample) */
     float h[RADE_BPF_NTAP];                /* Filter coefficients (real, symmetric) */
-    RADE_COMP mem[RADE_BPF_NTAP];          /* Filter memory/state */
+    /* Baseband memory: the ntap-1 most recent samples, oldest first, split into
+       real and imaginary parts so the filter's inner loop is contiguous. */
+    float mem_re[RADE_BPF_NTAP - 1];
+    float mem_im[RADE_BPF_NTAP - 1];
     RADE_COMP phase;                        /* Mixer phase state */
     RADE_COMP phase_inc;                    /* Phase increment per sample */
     int max_len;                            /* Maximum input length */
+    /* Scratch for rade_bpf_process(), kept here rather than on the stack so the
+       filter's frame stays small for embedded callers (IC-705 firmware, ezDV on
+       ESP32-S3).  This struct lives inside the heap allocated TX/RX state, so it
+       costs about 3.9 kB per filter instance and no stack. */
+    float win_re[RADE_BPF_NTAP - 1 + RADE_BPF_CHUNK];   /* history + current block */
+    float win_im[RADE_BPF_NTAP - 1 + RADE_BPF_CHUNK];
+    float ph_re[RADE_BPF_CHUNK];                        /* mixer phase per sample */
+    float ph_im[RADE_BPF_CHUNK];
+    float yb_re[RADE_BPF_CHUNK];                        /* baseband output */
+    float yb_im[RADE_BPF_CHUNK];
 } rade_bpf;
 
 /*---------------------------------------------------------------------------*\

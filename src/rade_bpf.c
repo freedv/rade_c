@@ -68,7 +68,8 @@ void rade_bpf_init(rade_bpf *bpf, int ntap, float Fs_Hz, float bandwidth_Hz,
 
 void rade_bpf_reset(rade_bpf *bpf) {
     /* Clear filter memory */
-    memset(bpf->mem, 0, sizeof(RADE_COMP) * bpf->ntap);
+    memset(bpf->mem_re, 0, sizeof(float) * (bpf->ntap - 1));
+    memset(bpf->mem_im, 0, sizeof(float) * (bpf->ntap - 1));
 
     /* Reset mixer phase */
     bpf->phase = rade_cone();
@@ -81,30 +82,54 @@ void rade_bpf_reset(rade_bpf *bpf) {
 void rade_bpf_process(rade_bpf *bpf, RADE_COMP *y, const RADE_COMP *x, int n) {
     assert(n <= bpf->max_len);
 
-    int ntap = bpf->ntap;
+    const int ntap = bpf->ntap;
     RADE_COMP phase = bpf->phase;
-    RADE_COMP phase_inc = bpf->phase_inc;
+    const RADE_COMP phase_inc = bpf->phase_inc;
+    /* Scratch lives in the struct, see rade_bpf */
+    float *win_re = bpf->win_re, *win_im = bpf->win_im;
+    float *ph_re = bpf->ph_re, *ph_im = bpf->ph_im;
+    float *yb_re = bpf->yb_re, *yb_im = bpf->yb_im;
 
-    /* Process each sample */
-    for (int i = 0; i < n; i++) {
+    for (int off = 0; off < n; off += RADE_BPF_CHUNK) {
+        const int len = (n - off < RADE_BPF_CHUNK) ? n - off : RADE_BPF_CHUNK;
+
+        /* win[] holds the ntap-1 carried-over samples followed by the len being
+           filtered now, so tap k of output i is win[ntap-1+i-k]: no shifting. */
+        memcpy(win_re, bpf->mem_re, sizeof(float) * (ntap - 1));
+        memcpy(win_im, bpf->mem_im, sizeof(float) * (ntap - 1));
+
         /* Mix down to baseband using incremental phase (avoids per-sample sinf/cosf) */
-        phase = rade_cmul(phase, phase_inc);
-        RADE_COMP x_bb = rade_cmul(x[i], phase);
-
-        /* Shift filter memory and add new sample */
-        for (int index = ntap - 1; index >= 1; index--)
-        {
-            bpf->mem[index] = bpf->mem[index - 1];
+        for (int i = 0; i < len; i++) {
+            phase = rade_cmul(phase, phase_inc);
+            ph_re[i] = phase.real;
+            ph_im[i] = phase.imag;
+            win_re[ntap - 1 + i] = x[off + i].real * phase.real - x[off + i].imag * phase.imag;
+            win_im[ntap - 1 + i] = x[off + i].real * phase.imag + x[off + i].imag * phase.real;
         }
-        bpf->mem[0] = x_bb;
 
-        /* FIR filter: y_bb = sum(h[k] * mem[k])
-           Since h is real and symmetric, we can optimize but keep simple for now */
-        RADE_COMP y_bb = rade_cdot_float(bpf->mem, bpf->h, ntap);
-        
+        /* FIR filter: y_bb[i] = sum(h[k] * win[ntap-1+i-k]).  Taps stay in the
+           original order, and the loop over i is contiguous in every array, so
+           it vectorizes on its own. */
+        for (int i = 0; i < len; i++) { yb_re[i] = 0.0f; yb_im[i] = 0.0f; }
+        for (int k = 0; k < ntap; k++) {
+            const float hk = bpf->h[k];
+            const float *in_re = &win_re[ntap - 1 - k];
+            const float *in_im = &win_im[ntap - 1 - k];
+            for (int i = 0; i < len; i++) {
+                yb_re[i] += hk * in_re[i];
+                yb_im[i] += hk * in_im[i];
+            }
+        }
+
         /* Mix back up to centre frequency: y = y_bb * conj(phase) */
-        RADE_COMP cconj_phase = rade_cconj(phase);
-        y[i] = rade_cmul(y_bb, cconj_phase);
+        for (int i = 0; i < len; i++) {
+            y[off + i].real = yb_re[i] * ph_re[i] + yb_im[i] * ph_im[i];
+            y[off + i].imag = yb_im[i] * ph_re[i] - yb_re[i] * ph_im[i];
+        }
+
+        /* Carry the last ntap-1 baseband samples over to the next block */
+        memcpy(bpf->mem_re, &win_re[len], sizeof(float) * (ntap - 1));
+        memcpy(bpf->mem_im, &win_im[len], sizeof(float) * (ntap - 1));
     }
 
     /* Save phase state for next call */
