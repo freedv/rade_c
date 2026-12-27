@@ -191,6 +191,12 @@ if(NOT WIN32)
 add_executable(rade_bpf_test rade_bpf_test.c kiss_fft.c kiss_fftr.c)
 target_link_libraries(rade_bpf_test rade_internal)
 
+# Checks that the neural network weights are cache line aligned (see
+# rade_weight_align.h).
+add_executable(rade_weight_align_test rade_weight_align_test.c)
+target_link_libraries(rade_weight_align_test rade_internal)
+add_test(NAME rade_weight_align_test COMMAND rade_weight_align_test)
+
 # BER test tool: QPSK symbol BER test for modem equalisation code
 add_executable(rade_ber_test rade_ber_test.c)
 target_link_libraries(rade_ber_test rade_internal)

@@ -324,6 +324,14 @@ state, timing, frequency offset, AGC gain, SNR and tuning indicator).
 | `src/rade_dec_v2_data.c` | Decoder weights                                  |
 | `src/rade_sync_data.c`   | Sync weights                                     |
 
+The weight arrays in the `*_data.c` files are aligned to 64 bytes with `RADE_WEIGHT_ALIGN` (see `src/rade_weight_align.h`), as their alignment within a cache line noticeably affects the speed of the encoder and decoder on some CPUs. The generator doesn't add it, so after regenerating a data file run:
+
+```
+python3 script/align_weights.py src/rade_*_data.c
+```
+
+The `rade_weight_align_test` ctest fails if any array isn't aligned.
+
 ## Verifying RADE Integration
 
 Verification of your RADE integration is essential before any on-air use. A loss test confirms that feature vectors are passing correctly through your encode/decode pipeline, catching issues such as dropped sample buffers or signal processing errors before they manifest as degraded audio on air.
