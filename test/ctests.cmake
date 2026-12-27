@@ -197,6 +197,11 @@ add_test(NAME rade_c_v1_bpf_singlepass
 add_test(NAME rade_c_v1_bpf_chunks
          COMMAND ${CMAKE_BINARY_DIR}/src/rade_bpf_test 10 960)
 
+# BPF test - random block sizes (0, shorter than the filter history, not
+# multiples of the internal chunk) and in-place calls, against single pass
+add_test(NAME rade_c_v1_bpf_blocks
+         COMMAND ${CMAKE_BINARY_DIR}/src/rade_bpf_test --blocks)
+
 # SNR estimator spot tests: check C rade_rx_iq reports SNR3k within 3 dB of inference.sh Measured SNR3k
 add_test(NAME rade_c_v1_snr_est_high
          COMMAND sh -c "cd ${RADAE_DIR}; \

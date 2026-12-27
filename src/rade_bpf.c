@@ -79,27 +79,22 @@ void rade_bpf_reset(rade_bpf *bpf) {
                               PROCESSING
 \*---------------------------------------------------------------------------*/
 
-/* Input is filtered in blocks this large, so the delay line can be a contiguous
-   window instead of being shifted one sample at a time.  ~4 kB of stack. */
-#define RADE_BPF_CHUNK 128
-
 void rade_bpf_process(rade_bpf *bpf, RADE_COMP *y, const RADE_COMP *x, int n) {
     assert(n <= bpf->max_len);
 
     const int ntap = bpf->ntap;
     RADE_COMP phase = bpf->phase;
     const RADE_COMP phase_inc = bpf->phase_inc;
+    /* Scratch lives in the struct, see rade_bpf */
+    float *win_re = bpf->win_re, *win_im = bpf->win_im;
+    float *ph_re = bpf->ph_re, *ph_im = bpf->ph_im;
+    float *yb_re = bpf->yb_re, *yb_im = bpf->yb_im;
 
     for (int off = 0; off < n; off += RADE_BPF_CHUNK) {
         const int len = (n - off < RADE_BPF_CHUNK) ? n - off : RADE_BPF_CHUNK;
 
         /* win[] holds the ntap-1 carried-over samples followed by the len being
            filtered now, so tap k of output i is win[ntap-1+i-k]: no shifting. */
-        float win_re[RADE_BPF_NTAP - 1 + RADE_BPF_CHUNK];
-        float win_im[RADE_BPF_NTAP - 1 + RADE_BPF_CHUNK];
-        float ph_re[RADE_BPF_CHUNK], ph_im[RADE_BPF_CHUNK];
-        float yb_re[RADE_BPF_CHUNK], yb_im[RADE_BPF_CHUNK];
-
         memcpy(win_re, bpf->mem_re, sizeof(float) * (ntap - 1));
         memcpy(win_im, bpf->mem_im, sizeof(float) * (ntap - 1));
 
