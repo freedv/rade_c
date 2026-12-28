@@ -1,4 +1,8 @@
 /* Auto generated from checkpoint checkpoint_epoch_100.pth */
+/* Copyright (C) 2024 David Rowe. Generated from a model trained with radae
+   (https://github.com/drowe67/radae), which is under the same licence.
+   SPDX-License-Identifier: BSD-2-Clause -- see LICENSE, and "Model weights"
+   and "Licence" in README.md */
 
 
 #ifndef RADE_DEC_DATA_H
