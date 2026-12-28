@@ -432,8 +432,10 @@ python3 export_rade_v2_weights.py 250725/checkpoints/checkpoint_epoch_200.pth 25
 ```
 
 Regenerating them at radae commit `b007911` (the one CI tests against) with
-PyTorch 2.8 gives the files here, with two differences:
+PyTorch 2.8 gives the files here, with three differences:
 
+- Each file's copyright and licence comment, under its first line, isn't
+  generated. Re-add it after regenerating.
 - The V1 files have one edit: `init_radeenc()` and `init_radedec()` take an
   `input_dim`/`output_dim` argument where the generated code has the
   dimension written in. Re-apply it after regenerating.
