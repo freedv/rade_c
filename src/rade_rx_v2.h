@@ -74,6 +74,19 @@ extern "C" {
 #define RADE_V2_DIR_D       4
 #define RADE_V2_WK_BUF_SIZE ((RADE_V2_WK_N + 2) * RADE_V2_SYM_LEN + RADE_V2_DIR_D)
 
+/* Largest whole carrier shift for wide freq offsets, and how long (symbols) the
+   receiver must be idle without a signal before the shift goes back to 0. */
+#define RADE_V2_COARSE_MAX_K    1
+#define RADE_V2_COARSE_RESET    50
+
+/* A sync that needed a shift is confirmed by FrameSyncNet before any speech
+   comes out: over its first RADE_V2_SHIFT_VAL_N symbols the metric has to tell
+   the two frame parities apart (mean |even - odd| >= RADE_V2_SHIFT_VAL_T). With
+   the carriers misaligned (a wrong shift, e.g. from a strong tone, or 2 carriers
+   off) the metric doesn't, and the shift is undone. */
+#define RADE_V2_SHIFT_VAL_N     50
+#define RADE_V2_SHIFT_VAL_T     0.3f
+
 /*---------------------------------------------------------------------------*\
                               RECEIVER STATE
 \*---------------------------------------------------------------------------*/
@@ -154,6 +167,22 @@ typedef struct {
     int       mistune;       /* +1 signal too high in freq, -1 too low, 0 unknown/OK */
     RADE_COMP wk_buf[RADE_V2_WK_BUF_SIZE];
 
+    /* Wide freq offset: when acquisition is vetoed for a wrong carrier and the
+       mistune direction is known, the input is shifted by a whole carrier
+       (Fs/M = 62.5 Hz) before the BPF, so the CP estimate then covers the rest.
+       Shifts of up to +/-RADE_V2_COARSE_MAX_K carriers extend the range from
+       +/-31.25 Hz to about +/-(31.25 + 62.5 * RADE_V2_COARSE_MAX_K) Hz. */
+    int       wide_freq_en;  /* 1 (default): shift by whole carriers, 0: veto only */
+    int       coarse_k;      /* current shift, carriers */
+    RADE_COMP coarse_phase;  /* phase of the shift's mixer */
+    int       n_coarse;      /* shifts made */
+    int       idle_nosig;    /* idle symbols in a row without a signal */
+    int       shift_ok;      /* FrameSyncNet confirmed the current shift */
+    int       shift_lock;    /* a shift was undone: no more until the signal goes */
+    int       shift_val_n;   /* symbols of FrameSyncNet evidence since acquisition */
+    float     shift_val_sum[2]; /* FrameSyncNet metric summed by symbol parity */
+    int       n_shift_reject;   /* shifts undone */
+
     /* Buffers */
     RADE_COMP rx_buf[RADE_V2_RX_BUF_SIZE];     /* 3 * sym_len complex samples */
     RADE_COMP rx_i[2 * RADE_V2_SYM_LEN];       /* Last Ns=2 freq-corrected symbols */
@@ -219,6 +248,9 @@ float rade_rx_v2_clock_offset_ppm(const rade_rx_v2_state *rx);
    Only non-zero while acquisition is being prevented because the frequency offset is
    outside the receiver's +/-31.25 Hz range (typically after ~1.5 s). */
 int rade_rx_v2_mistune(const rade_rx_v2_state *rx);
+
+/* Freq offset (Hz) including any whole carrier shift */
+float rade_rx_v2_freq_offset(const rade_rx_v2_state *rx);
 
 /* Returns the last received BPSK data symbol (soft decision, valid after
    rade_rx_v2_process returns with bit 0 set). */

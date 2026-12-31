@@ -56,6 +56,7 @@ void usage(void) {
     fprintf(stderr, "  --agc 0|1               Enable/disable input AGC (V2 only, default: on)\n");
     fprintf(stderr, "  --timing_iir            Use legacy one pole IIR timing loop (V2 only, default: PI loop)\n");
     fprintf(stderr, "  --no_wrong_k            Disable wrong carrier detector (V2 only, default: enabled)\n");
+    fprintf(stderr, "  --no_wide_freq          Disable whole carrier shifts for freq offsets past +/-31 Hz (V2 only)\n");
     fprintf(stderr, "  --write_wrong_k FILE    Write per-symbol wrong carrier detector log (float32, 3 per symbol:\n");
     fprintf(stderr, "                          rho, acquisition vetoed 0/1, mistune -1/0/+1) to FILE (V2 only)\n");
     fprintf(stderr, "\n");
@@ -77,6 +78,7 @@ int main(int argc, char *argv[]) {
     int agc = -1;  /* -1 = leave library default (on) */
     int timing_iir = 0;
     int no_wrong_k = 0;
+    int no_wide_freq = 0;
     char *wrong_k_fn = NULL;
 
     static struct option long_options[] = {
@@ -89,6 +91,7 @@ int main(int argc, char *argv[]) {
         {"agc",            required_argument, NULL, 'a'},
         {"timing_iir",     no_argument,       NULL, 't'},
         {"no_wrong_k",     no_argument,       NULL, 'k'},
+        {"no_wide_freq",   no_argument,       NULL, 'W'},
         {"write_wrong_k",  required_argument, NULL, 'w'},
         {NULL,             0,                 NULL, 0}
     };
@@ -125,6 +128,9 @@ int main(int argc, char *argv[]) {
             break;
         case 't':
             timing_iir = 1;
+            break;
+        case 'W':
+            no_wide_freq = 1;
             break;
         case 'k':
             no_wrong_k = 1;
@@ -168,6 +174,11 @@ int main(int argc, char *argv[]) {
         /* test tool only: reproduce the original wrong carrier false sync */
         r->rx_v2.wrong_k_en = 0;
         fprintf(stderr, "no_wrong_k: 1\n");
+    }
+    if (no_wide_freq && (flags & RADE_MODE_V2)) {
+        /* test tool only: compare against veto only (+/-31 Hz) */
+        r->rx_v2.wide_freq_en = 0;
+        fprintf(stderr, "no_wide_freq: 1\n");
     }
 
     int nin_max = rade_nin_max(r);
@@ -263,6 +274,8 @@ int main(int argc, char *argv[]) {
         fprintf(stderr, "clock_offset_ppm: %.1f\n", rade_clock_offset_ppm(r));
     if (flags & RADE_MODE_V2) {
         fprintf(stderr, "n_acq: %d\n", r->rx_v2.n_acq);
+        fprintf(stderr, "n_coarse: %d coarse_k: %d n_shift_reject: %d\n",
+                r->rx_v2.n_coarse, r->rx_v2.coarse_k, r->rx_v2.n_shift_reject);
         fprintf(stderr, "n_veto: %d n_wk_drop: %d mistune: %d\n",
                 r->rx_v2.n_veto, r->rx_v2.n_wk_drop, mistune_last);
         fprintf(stderr, "n_nonfinite: %d\n", r->rx_v2.n_nonfinite);

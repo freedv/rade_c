@@ -8,7 +8,8 @@
 # 1.3E-2 on GitHub CI, don't change the decisions).
 #
 # rx2.py runs with its AGC off by default (rade_c on), so the C receiver is run with --agc 0
-# to compare like with like.
+# to compare like with like. rx2.py has no whole carrier shifts (rade_c's wide freq offset
+# range), so they're off in the C receiver too (--no_wide_freq): this compares the detector.
 #
 # usage: ~/rade_c/test/v2_c_wrong_k_compare.sh rade_c_build_src freq_offset_Hz [inference.py channel options]
 #   e.g. ~/rade_c/test/v2_c_wrong_k_compare.sh ~/rade_c/build/src -45 --g_file g_mpp.f32 --EbNodB 6
@@ -25,7 +26,7 @@ shift; shift
 
 python3 rx2.py 250725/checkpoints/checkpoint_epoch_200.pth 250725a_ml_sync rx_wrong_k_cmp.f32 /dev/null \
 --latent-dim 56 --w1_dec 128 --quiet --write_wrong_k wrong_k_py.f32 2> rx_wrong_k_cmp_py.log
-cat rx_wrong_k_cmp.f32 | ${RADE_C}/rade_rx_iq --v2 -v 0 --agc 0 --write_wrong_k wrong_k_c.f32 > /dev/null 2> rx_wrong_k_cmp_c.log
+cat rx_wrong_k_cmp.f32 | ${RADE_C}/rade_rx_iq --v2 -v 0 --agc 0 --no_wide_freq --write_wrong_k wrong_k_c.f32 > /dev/null 2> rx_wrong_k_cmp_c.log
 grep "n_acq\|n_veto" rx_wrong_k_cmp_py.log rx_wrong_k_cmp_c.log
 
 python3 -c "
