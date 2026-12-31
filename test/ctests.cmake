@@ -401,11 +401,22 @@ add_test(NAME rade_c_v2_wrong_k_compare
              ${CMAKE_SOURCE_DIR}/test/v2_c_wrong_k_compare.sh ${CMAKE_BINARY_DIR}/src -45 --g_file g_mpp.f32 --EbNodB 6")
          set_tests_properties(rade_c_v2_wrong_k_compare PROPERTIES PASS_REGULAR_EXPRESSION "PASS" FAIL_REGULAR_EXPRESSION "FAIL")
 # (2) all C chain over a real valued channel, default AGC on: rade_tx_iq -> ch (-80 Hz, MPP, ~10 dB SNR3k)
-# -> rade_rx_iq. PASS if no sync and rade_mistune() = -1
+# -> rade_rx_iq, whole carrier shifts off. PASS if no sync and rade_mistune() = -1
 add_test(NAME rade_c_v2_wrong_k_ch_mpp_neg
          COMMAND sh -c "cd ${RADAE_DIR}; test/make_g.sh; \
-             ${CMAKE_SOURCE_DIR}/test/v2_c_wrong_k_ch.sh ${CMAKE_BINARY_DIR}/src -80 oor --mpp --fading_dir .")
+             RX_OPTS=--no_wide_freq ${CMAKE_SOURCE_DIR}/test/v2_c_wrong_k_ch.sh ${CMAKE_BINARY_DIR}/src -80 oor --mpp --fading_dir .")
          set_tests_properties(rade_c_v2_wrong_k_ch_mpp_neg PROPERTIES PASS_REGULAR_EXPRESSION "PASS" FAIL_REGULAR_EXPRESSION "FAIL")
+
+# V2 C receiver wide freq offset range: past +/-31 Hz the receiver shifts by a whole carrier
+# (62.5 Hz) in the mistune direction and syncs. Same all C chain as above, default options.
+add_test(NAME rade_c_v2_wide_freq_ch_mpp_neg
+         COMMAND sh -c "cd ${RADAE_DIR}; test/make_g.sh; \
+             ${CMAKE_SOURCE_DIR}/test/v2_c_wrong_k_ch.sh ${CMAKE_BINARY_DIR}/src -80 wide --mpp --fading_dir .")
+         set_tests_properties(rade_c_v2_wide_freq_ch_mpp_neg PROPERTIES PASS_REGULAR_EXPRESSION "PASS" FAIL_REGULAR_EXPRESSION "FAIL")
+add_test(NAME rade_c_v2_wide_freq_ch_pos
+         COMMAND sh -c "cd ${RADAE_DIR}; \
+             ${CMAKE_SOURCE_DIR}/test/v2_c_wrong_k_ch.sh ${CMAKE_BINARY_DIR}/src 55 wide")
+         set_tests_properties(rade_c_v2_wide_freq_ch_pos PROPERTIES PASS_REGULAR_EXPRESSION "PASS" FAIL_REGULAR_EXPRESSION "FAIL")
 
 # V2 C receiver: NaN, Inf and huge input samples are discarded and the receiver keeps working.
 add_test(NAME rade_c_v2_rx_nonfinite

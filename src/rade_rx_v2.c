@@ -42,6 +42,7 @@
 #include "rade_v2_constants.h"
 #include "rade_dsp.h"
 #include <assert.h>
+#include <stdlib.h>
 #include <string.h>
 #include <math.h>
 #include <stdio.h>
@@ -167,7 +168,34 @@ int rade_rx_v2_init(rade_rx_v2_state *rx, int bpf_en) {
     rx->fc       = w_mean * (float)RADE_FS / (2.0f * (float)M_PI);
     rx->dir_last = -1000000;
 
+    /* Wide freq offset (whole carrier shifts) on by default */
+    rx->wide_freq_en = 1;
+    rx->coarse_k     = 0;
+    rx->coarse_phase.real = 1.0f;
+    rx->coarse_phase.imag = 0.0f;
+
     return 0;
+}
+
+float rade_rx_v2_freq_offset(const rade_rx_v2_state *rx) {
+    return rx->freq_offset + rx->coarse_k * (float)RADE_FS / (float)RADE_V2_M;
+}
+
+/* Change the whole carrier shift. Everything measured before the change saw the
+   signal somewhere else, so the smoothed autocorrelation and the mistune
+   evidence start again. */
+static void set_coarse_k(rade_rx_v2_state *rx, int k) {
+    if (k == rx->coarse_k)
+        return;
+    rx->coarse_k = k;
+    rx->shift_ok = 0;
+    if (k != 0)
+        rx->n_coarse++;
+    memset(rx->Ry_smooth, 0, sizeof(rx->Ry_smooth));
+    rx->dir_Q.real = rx->dir_Q.imag = 0.0f;
+    rx->dir_n      = 0;
+    rx->mistune    = 0;
+    rx->dir_last   = -1000000;
 }
 
 /*---------------------------------------------------------------------------*\
@@ -409,6 +437,10 @@ static int update_frame_sync_decode(rade_rx_v2_state *rx,
                                     float *features_out,
                                     int sig_det, int sine_det, int arch) {
     float metric = rade_frame_sync(&rx->sync_model, rx->az_hat, arch);
+    if (rx->shift_val_n < RADE_V2_SHIFT_VAL_N) {
+        rx->shift_val_sum[rx->s % 2] += metric;
+        rx->shift_val_n++;
+    }
 
     int winning = 0;
     if (rx->s % 2) {
@@ -535,15 +567,35 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
        One NaN or Inf sample would get into the AGC, BPF and other IIR states
        and stop the receiver permanently.  As in Opus, test the block energy
        (NaN/Inf, or overflow from absurdly large samples) and replace a bad
-       block with silence, which the receiver treats as a short dropout. */
-    RADE_COMP rx_zeros[RADE_V2_SYM_LEN + TIMING_SHIFT];
+       block with silence, which the receiver treats as a short dropout.
+       rx_work holds that silence, or the shifted samples below (one buffer,
+       for the stack's sake on small targets). */
+    RADE_COMP rx_work[RADE_V2_SYM_LEN + TIMING_SHIFT];
     float energy = 0.0f;
     for (int i = 0; i < nin; i++)
         energy += rx_in[i].real * rx_in[i].real + rx_in[i].imag * rx_in[i].imag;
     if (is_nonfinite(energy)) {
-        memset(rx_zeros, 0, sizeof(RADE_COMP) * nin);
-        rx_in = rx_zeros;
+        memset(rx_work, 0, sizeof(RADE_COMP) * nin);
+        rx_in = rx_work;
         rx->n_nonfinite++;
+    }
+
+    /* --- Whole carrier shift (wide freq offset), ahead of the BPF so a signal
+       up to a carrier off still gets through it. In place if rx_in is
+       rx_work already: each sample is read before it's written. --- */
+    if (rx->coarse_k != 0) {
+        float w = -2.0f * (float)M_PI * rx->coarse_k / (float)RADE_V2_M;
+        RADE_COMP step = {cosf(w), sinf(w)};
+        RADE_COMP ph = rx->coarse_phase;
+        for (int i = 0; i < nin; i++) {
+            rx_work[i] = rade_cmul(ph, rx_in[i]);
+            ph = rade_cmul(ph, step);
+        }
+        float mag = sqrtf(ph.real * ph.real + ph.imag * ph.imag);
+        ph.real /= mag;
+        ph.imag /= mag;
+        rx->coarse_phase = ph;
+        rx_in = rx_work;
     }
 
     /* --- BPF --- */
@@ -596,14 +648,35 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
 
         /* Carriers off by one (freq offset outside +/-Fs/(2M)): don't sync. Reset
            Ry_smooth (like EOO) so it must build up again before the next attempt. */
+        /* A new signal starts from no shift: back to 0 after a while without one */
+        if (sig_det)
+            rx->idle_nosig = 0;
+        else if (++rx->idle_nosig >= RADE_V2_COARSE_RESET) {
+            set_coarse_k(rx, 0);
+            rx->shift_lock = 0;
+        }
+
+        /* Carriers off by one and we know which way: shift by a whole carrier and
+           let the CP estimate find the rest */
+        if (rx->count == 5 && rx->wrong_k_en && rx->wrong_k && rx->wide_freq_en
+            && !rx->shift_lock && rx->mistune != 0
+            && abs(rx->coarse_k + rx->mistune) <= RADE_V2_COARSE_MAX_K) {
+            set_coarse_k(rx, rx->coarse_k + rx->mistune);
+            rx->count = 0;
+            if (rx->verbose)
+                fprintf(stderr, "sync: shifted by a whole carrier, coarse_k=%d (%.1f Hz) Ry_max=%.2f Ry_min=%.2f\n",
+                        rx->coarse_k, rx->coarse_k * (float)RADE_FS / (float)RADE_V2_M,
+                        rx->Ry_max, rx->Ry_min);
+        }
+
         if (rx->count == 5 && rx->wrong_k_en && rx->wrong_k) {
             rx->count    = 0;
             rx->n_veto++;
             rx->dir_last = rx->s;
             memset(rx->Ry_smooth, 0, sizeof(rx->Ry_smooth));
             if (rx->verbose)
-                fprintf(stderr, "sync: acquisition vetoed (wrong carrier) n_veto=%d rho=%.2f\n",
-                        rx->n_veto, rx->rho);
+                fprintf(stderr, "sync: acquisition vetoed (wrong carrier) n_veto=%d rho=%.2f Ry_max=%.2f Ry_min=%.2f\n",
+                        rx->n_veto, rx->rho, rx->Ry_max, rx->Ry_min);
         }
 
         if (rx->count == 5) {
@@ -620,12 +693,16 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
             rx->frame_sync_odd  = 0.0f;
             rx->eoo_smooth      = 0.0f;
             rx->rho_sync        = rx->rho;
+            rx->idle_nosig      = 0;
+            rx->shift_val_n     = 0;
+            rx->shift_val_sum[0] = rx->shift_val_sum[1] = 0.0f;
+            rx->shift_ok        = 0;   /* every shifted sync is confirmed afresh */
             rx->n_acq++;
             next_state = RADE_RX_V2_SYNC;
 
             if (rx->verbose)
                 fprintf(stderr, "sync: acquired n_acq=%d delta_hat=%.0f freq_offset=%.2f Hz\n",
-                        rx->n_acq, rx->delta_hat, rx->freq_offset);
+                        rx->n_acq, rx->delta_hat, rade_rx_v2_freq_offset(rx));
         }
 
     } else { /* RADE_RX_V2_SYNC */
@@ -652,7 +729,15 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
         } else {
             rx->delta_hat = BETA * rx->delta_hat + (1.0f - BETA) * (float)rx->delta_hat_g;
         }
-        rx->freq_offset     = BETA * rx->freq_offset     + (1.0f - BETA) * rx->freq_offset_g;
+        /* The CP estimate wraps at +/-Fs/(2M): track the error modulo a carrier,
+           so a signal near (or drifting past) the edge isn't averaged into
+           nonsense from estimates either side of it. */
+        float f_err = rx->freq_offset_g - rx->freq_offset;
+        if (rx->wide_freq_en) {
+            const float span = (float)RADE_FS / (float)RADE_V2_M;
+            f_err -= span * roundf(f_err / span);
+        }
+        rx->freq_offset    += (1.0f - BETA) * f_err;
 
         /* Hangover counter */
         if (!sig_det || sine_det)
@@ -667,7 +752,7 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
 
         /* Re-acquire check: new signal with different timing or frequency */
         rx->new_sig_delta_hat = (fabsf((float)rx->delta_hat_g - rx->delta_hat) > (float)RADE_V2_NCP);
-        rx->new_sig_f_hat     = (fabsf(rx->freq_offset_g - rx->freq_offset) > 5.0f);
+        rx->new_sig_f_hat     = (fabsf(f_err) > 5.0f);
         if (sig_det && (rx->new_sig_delta_hat || rx->new_sig_f_hat))
             rx->count1++;
         else
@@ -713,9 +798,36 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
             memset(rx->Ry_smooth, 0, sizeof(rx->Ry_smooth));
             next_state = RADE_RX_V2_IDLE;
             eoo_flag   = 1;
+            /* The next over may be someone else, somewhere else */
+            set_coarse_k(rx, 0);
+            rx->shift_lock = 0;
         } else {
             /* Frame sync + decode */
             valid_output = update_frame_sync_decode(rx, features_out, sig_det, sine_det, rx->arch);
+
+            /* A shifted sync says nothing until FrameSyncNet confirms it */
+            if (rx->coarse_k != 0 && !rx->shift_ok) {
+                valid_output = 0;
+                if (rx->shift_val_n >= RADE_V2_SHIFT_VAL_N) {
+                    float contrast = fabsf(rx->shift_val_sum[0] - rx->shift_val_sum[1])
+                                     / (0.5f * RADE_V2_SHIFT_VAL_N);
+                    if (contrast >= RADE_V2_SHIFT_VAL_T) {
+                        rx->shift_ok = 1;
+                        if (rx->verbose)
+                            fprintf(stderr, "sync: shift confirmed, frame sync contrast %.2f\n", contrast);
+                    } else {
+                        rx->n_shift_reject++;
+                        if (rx->verbose)
+                            fprintf(stderr, "sync: shift undone, frame sync contrast %.2f n_shift_reject=%d\n",
+                                    contrast, rx->n_shift_reject);
+                        set_coarse_k(rx, 0);
+                        rx->shift_lock = 1;
+                        next_state     = RADE_RX_V2_IDLE;
+                        rx->count      = 0;
+                        rx->count1     = 0;
+                    }
+                }
+            }
             if (valid_output)
                 rx->i++;
         }
@@ -745,7 +857,7 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
         fprintf(stderr, "%4d %4d %s sig: %d f_off: %5.2f snr: %5.1f dB eoo: %.3f mistune: %2d\n",
                 rx->s, rx->i,
                 (rx->state == RADE_RX_V2_IDLE) ? "idle" : "sync",
-                sig_det, rx->freq_offset, rx->snr_est_dB, rx->eoo_smooth, rx->mistune);
+                sig_det, rade_rx_v2_freq_offset(rx), rx->snr_est_dB, rx->eoo_smooth, rx->mistune);
     }
 
     rx->state = next_state;
