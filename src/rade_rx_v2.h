@@ -92,7 +92,8 @@ typedef struct {
     /* State machine */
     int   state;          /* RADE_RX_V2_IDLE or RADE_RX_V2_SYNC */
     int   count;          /* Signal detection counter (idle) or hangover (sync) */
-    int   count1;         /* Re-acquire counter */
+    int   count1;         /* Re-acquire counter (freq jump) */
+    int   count_timing;   /* Re-acquire counter (sustained timing jump with old peak gone) */
     int   s;              /* Symbol counter */
     int   i;              /* Output frame counter */
     int   timing_adj;     /* Enable timing adjustment after n symbols */
