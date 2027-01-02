@@ -183,6 +183,11 @@ target_link_libraries(rade_tx_wav rade ${RADE_EXE_OPUS_LIBS})
 add_executable(rade_v2_text_test rade_v2_text_test.c)
 target_link_libraries(rade_v2_text_test rade ${RADE_EXE_OPUS_LIBS})
 
+# V2 long-echo (>4 ms) sync stability and same-frequency handover regression test
+add_executable(rade_v2_long_echo_test rade_v2_long_echo_test.c)
+target_link_libraries(rade_v2_long_echo_test rade ${RADE_EXE_OPUS_LIBS})
+add_test(NAME rade_v2_long_echo_test COMMAND rade_v2_long_echo_test)
+
 # The tools below use rade's internal functions, so they link the static
 # copy of rade rather than librade. They don't currently link on Windows.
 if(NOT WIN32)

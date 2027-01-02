@@ -90,7 +90,35 @@ static int is_nonfinite(float x) {
 #define SNR_CORR_B  3.33253932f
 
 /* Timing adjustment threshold (sym_len / 4 = 40) */
-#define TIMING_SHIFT  (RADE_V2_SYM_LEN / 4)
+#define TIMING_SHIFT        (RADE_V2_SYM_LEN / 4)
+
+/* Long-echo vs new-station timing re-acquire thresholds:
+   A >4 ms multipath echo briefly steals argmax|Ry_smooth| while the tracked
+   arrival either remains visible or fades back within ~1 s. A genuine new
+   station on the same frequency leaves the old timing below old_thresh
+   continuously for TIMING_DROP_SYMS (1.2 s). */
+#define TIMING_OLD_THRESH   0.22f
+#define TIMING_DROP_SYMS    60
+
+static float wrap_delta_err(float delta_hat_g, float delta_hat) {
+    float sym = (float)RADE_V2_SYM_LEN;
+    float err = delta_hat_g - delta_hat;
+    while (err >  0.5f * sym) err -= sym;
+    while (err < -0.5f * sym) err += sym;
+    return err;
+}
+
+static float ry_mag_near(const RADE_COMP *ry, float delta_hat) {
+    int sym_len = RADE_V2_SYM_LEN;
+    int c = ((int)floorf(delta_hat + 0.5f) % sym_len + sym_len) % sym_len;
+    float best = 0.0f;
+    for (int d = -2; d <= 2; d++) {
+        int idx = (c + d + sym_len) % sym_len;
+        float m = sqrtf(ry[idx].real * ry[idx].real + ry[idx].imag * ry[idx].imag);
+        if (m > best) best = m;
+    }
+    return best;
+}
 
 /* Wrong carrier detector, matches radae_v2.py (see update_wrong_k()) */
 #define WK_T          0.08f    /* idle: veto acquisition when rho is below this        */
@@ -616,6 +644,7 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
             rx->freq_offset     = -delta_phi * (float)RADE_FS / (2.0f * (float)M_PI * RADE_V2_M);
             rx->count           = 0;
             rx->count1          = 0;
+            rx->count_timing    = 0;
             rx->frame_sync_even = 0.0f;
             rx->frame_sync_odd  = 0.0f;
             rx->eoo_smooth      = 0.0f;
@@ -631,26 +660,30 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
     } else { /* RADE_RX_V2_SYNC */
 
         /* IIR-track timing and frequency offset */
-        int   dg            = (int)rx->delta_hat_g;
-        float delta_phi     = atan2f(rx->Ry_smooth[dg].imag,
-                                     rx->Ry_smooth[dg].real);
-        rx->freq_offset_g   = -delta_phi * (float)RADE_FS / (2.0f * (float)M_PI * RADE_V2_M);
+        int   dg              = (int)rx->delta_hat_g;
+        float delta_phi       = atan2f(rx->Ry_smooth[dg].imag,
+                                       rx->Ry_smooth[dg].real);
+        rx->freq_offset_g     = -delta_phi * (float)RADE_FS / (2.0f * (float)M_PI * RADE_V2_M);
+        float delta_err       = wrap_delta_err(rx->delta_hat_g, rx->delta_hat);
+        rx->new_sig_delta_hat = (fabsf(delta_err) > (float)RADE_V2_NCP);
+        rx->new_sig_f_hat     = (fabsf(rx->freq_offset_g - rx->freq_offset) > 5.0f);
+
         if (rx->timing_pi) {
             /* Proportional + integral (type 2) timing loop. delta_rate learns the
                sample clock drift, so a steady drift leaves no steady state lag.
-               The one pole IIR below lags a drift by (drift/symbol)/(1-BETA).
-               The integrator is frozen when no signal is detected, so it doesn't
-               wander on noise during fades. */
-            float delta_err = rx->delta_hat_g - rx->delta_hat;
-            if (sig_det) {
+               The integrator is frozen when no signal is detected or when a >4 ms
+               echo briefly steals argmax|Ry_smooth|. */
+            if (sig_det && !rx->new_sig_delta_hat) {
                 float rate_max = TIMING_RATE_MAX_PPM * 1E-6f * (float)RADE_V2_SYM_LEN;
                 rx->delta_rate += TIMING_KI * delta_err;
                 if (rx->delta_rate >  rate_max) rx->delta_rate =  rate_max;
                 if (rx->delta_rate < -rate_max) rx->delta_rate = -rate_max;
+                rx->delta_hat += rx->delta_rate + TIMING_KP * delta_err;
+            } else {
+                rx->delta_hat += rx->delta_rate;
             }
-            rx->delta_hat += rx->delta_rate + TIMING_KP * delta_err;
-        } else {
-            rx->delta_hat = BETA * rx->delta_hat + (1.0f - BETA) * (float)rx->delta_hat_g;
+        } else if (!rx->new_sig_delta_hat) {
+            rx->delta_hat += (1.0f - BETA) * delta_err;
         }
         rx->freq_offset     = BETA * rx->freq_offset     + (1.0f - BETA) * rx->freq_offset_g;
 
@@ -660,22 +693,45 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
         else
             rx->count = 0;
         if (rx->count == rx->hangover) {
-            next_state = RADE_RX_V2_IDLE;
-            rx->count  = 0;
-            rx->count1 = 0;
+            next_state       = RADE_RX_V2_IDLE;
+            rx->count        = 0;
+            rx->count1       = 0;
+            rx->count_timing = 0;
         }
 
-        /* Re-acquire check: new signal with different timing or frequency */
-        rx->new_sig_delta_hat = (fabsf((float)rx->delta_hat_g - rx->delta_hat) > (float)RADE_V2_NCP);
-        rx->new_sig_f_hat     = (fabsf(rx->freq_offset_g - rx->freq_offset) > 5.0f);
-        if (sig_det && (rx->new_sig_delta_hat || rx->new_sig_f_hat))
+        /* Re-acquire check:
+           - Frequency jump >5 Hz drops fast (5 symbols = 0.1 s).
+           - Timing jump >4 ms only drops if the old timing peak has vanished
+             (< old_thresh) for TIMING_DROP_SYMS (1.2 s), distinguishing a new
+             station from a fading long multipath echo. */
+        if (sig_det && rx->new_sig_f_hat)
             rx->count1++;
         else
             rx->count1 = 0;
         if (rx->count1 == 5) {
-            next_state = RADE_RX_V2_IDLE;
-            rx->count  = 0;
-            rx->count1 = 0;
+            next_state       = RADE_RX_V2_IDLE;
+            rx->count        = 0;
+            rx->count1       = 0;
+            rx->count_timing = 0;
+        }
+
+        if (sig_det && rx->new_sig_delta_hat) {
+            float ry_old     = ry_mag_near(rx->Ry_smooth, rx->delta_hat);
+            float old_thresh = 0.45f * rx->Ry_max;
+            if (old_thresh < TIMING_OLD_THRESH) old_thresh = TIMING_OLD_THRESH;
+            if (old_thresh > TSIG)              old_thresh = TSIG;
+            if (ry_old < old_thresh)
+                rx->count_timing++;
+            else
+                rx->count_timing = 0;
+            if (rx->count_timing >= TIMING_DROP_SYMS) {
+                next_state       = RADE_RX_V2_IDLE;
+                rx->count        = 0;
+                rx->count1       = 0;
+                rx->count_timing = 0;
+            }
+        } else {
+            rx->count_timing = 0;
         }
 
         /* A wrong carrier sync that got past the idle veto (e.g. an interfering tone
@@ -683,9 +739,10 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
         if (rx->wrong_k_en) {
             rx->rho_sync = WK_SYNC_ALPHA * rx->rho_sync + (1.0f - WK_SYNC_ALPHA) * rx->rho;
             if (rx->rho_sync < WK_SYNC_T) {
-                next_state   = RADE_RX_V2_IDLE;
-                rx->count    = 0;
-                rx->count1   = 0;
+                next_state       = RADE_RX_V2_IDLE;
+                rx->count        = 0;
+                rx->count1       = 0;
+                rx->count_timing = 0;
                 rx->n_wk_drop++;
                 rx->rho_sync = 0.0f;
                 rx->dir_last = rx->s;
@@ -706,9 +763,10 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
         if (detect_eoo(rx)) {
             if (rx->verbose)
                 fprintf(stderr, "sync: EOO detected\n");
-            rx->count      = 0;
-            rx->count1     = 0;
-            rx->eoo_smooth = 0.0f;
+            rx->count        = 0;
+            rx->count1       = 0;
+            rx->count_timing = 0;
+            rx->eoo_smooth   = 0.0f;
             /* Zero Ry_smooth to prevent instant re-sync */
             memset(rx->Ry_smooth, 0, sizeof(rx->Ry_smooth));
             next_state = RADE_RX_V2_IDLE;
